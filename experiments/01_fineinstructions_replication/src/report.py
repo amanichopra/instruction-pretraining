@@ -35,6 +35,157 @@ def fmt_table(headers, rows):
     return "\n".join(out)
 
 
+MTB_TASKS = ["CM", "SI", "AR", "TS", "CC", "CR", "FR", "SC", "SA", "MR", "GR", "IC", "PI"]
+N_BOOT = 2000
+
+
+def boot_ci(stat, units, seed=0):
+    """Percentile 95% CI of stat(resampled units); units are resampled with replacement."""
+    import random
+    rng = random.Random(seed)
+    vals = sorted(stat([units[rng.randrange(len(units))] for _ in units]) for _ in range(N_BOOT))
+    return vals[int(0.025 * N_BOOT)], vals[int(0.975 * N_BOOT) - 1]
+
+
+def mtbench_paired(ext, d, x, y):
+    """Official MT-Bench-101 score difference x - y, with a CI from resampling dialogues within tasks."""
+    items = json.load(open(os.path.join(ext, "generations_mtbench101.json")))["items"]
+    vx, vy = d["models"][x]["verdicts"], d["models"][y]["verdicts"]
+    dia = defaultdict(lambda: [[], []])
+    for it, a, b in zip(items, vx, vy):
+        if a is not None and b is not None:
+            dia[(it["task"], it["multi_id"])][0].append(a)
+            dia[(it["task"], it["multi_id"])][1].append(b)
+    by_task = defaultdict(list)  # per dialogue: (worst turn of x) - (worst turn of y)
+    for (task, _), (a, b) in dia.items():
+        by_task[task].append(min(a) - min(b))
+    point = sum(sum(v) / len(v) for v in by_task.values()) / len(by_task)
+    import random
+    rng = random.Random(0)
+    vals = []
+    for _ in range(N_BOOT):  # stratified: each task's dialogues are resampled separately
+        vals.append(sum(sum(v[rng.randrange(len(v))] for _ in v) / len(v) for v in by_task.values())
+                    / len(by_task))
+    vals.sort()
+    return point, vals[int(0.025 * N_BOOT)], vals[int(0.975 * N_BOOT) - 1]
+
+
+def write_external(W, ext):
+    """Section 3: the paper's evaluation (MixEval, MT-Bench-101, AlpacaEval) on external prompts."""
+    W("## 3. Paper protocol: external benchmarks\n")
+    W("The paper's Table 1 evaluation, run on benchmarks none of the arms trained on. Every prompt "
+      "is wrapped in the `Instruction: ...\\n\\nAnswer: ` template (the paper uses it for the "
+      "raw-pretrained baseline too) and decoded greedily, up to 512 new tokens.\n")
+    found = False
+
+    f = os.path.join(ext, "mixeval.json")
+    if os.path.exists(f):
+        found = True
+        d = json.load(open(f))
+        W(f"### MixEval 2024-08-11 (judge/parser: {d['judge_model']}; accuracy %)\n")
+        rows = []
+        for arm in [x for x in ARM_ORDER if x in d["models"]]:
+            m = d["models"][arm]["metrics"]
+            s, h = m["mixeval"], m["mixeval-hard"]
+            rows.append([arm, f"**{s['overall']:.1f}**", f"**{h['overall']:.1f}**",
+                         f"{s['free_form']:.1f}", f"{s['multiple_choice']:.1f}",
+                         f"{h['free_form']:.1f}", f"{h['multiple_choice']:.1f}", m["n_unparsed"]])
+        W(fmt_table(["model", "Standard", "Hard", "Std free-form", "Std MC", "Hard free-form",
+                     "Hard MC", "unparsed"], rows))
+        n = d["models"][next(iter(d["models"]))]["metrics"]
+        W(f"\nn = {n['mixeval']['n']} (Standard), {n['mixeval-hard']['n']} (Hard). Official MixEval "
+          "scoring: free-form answers get a 0-1 correctness score against the gold answers, "
+          "multiple-choice answers have the chosen option extracted, and the split score is the "
+          "sample-weighted mean. `unparsed` verdicts get the official random fallback. For "
+          "reference, chance on the multiple-choice half is roughly 25-35%.\n")
+        B = "arm_b_sft_from_scratch"
+        others = [o for o in ("arm_a_pretrain", "arm_c_pretrain_then_sft")
+                  if o in d["models"] and B in d["models"] and "item_scores" in d["models"][o]
+                  and "item_scores" in d["models"][B]]
+        if others:
+            items = json.load(open(os.path.join(ext, "generations_mixeval.json")))["items"]
+            rows = []
+            for o in others:
+                sb, so = d["models"][B]["item_scores"], d["models"][o]["item_scores"]
+                for split, name in (("mixeval", "Standard"), ("mixeval-hard", "Hard")):
+                    diffs = [100 * (a - b) for it, a, b in zip(items, sb, so) if it["split"] == split]
+                    lo, hi = boot_ci(lambda u: sum(u) / len(u), diffs)
+                    rows.append([f"{B} − {o}", name, f"{sum(diffs) / len(diffs):+.2f}",
+                                 f"[{lo:+.2f}, {hi:+.2f}]"])
+            W("Paired difference in accuracy points, with a 95% bootstrap CI over items:\n")
+            W(fmt_table(["comparison", "split", "Δ accuracy", "95% CI"], rows))
+            W("")
+
+    f = os.path.join(ext, "mtbench101.json")
+    if os.path.exists(f):
+        found = True
+        d = json.load(open(f))
+        W(f"### MT-Bench-101, single-turn (judge: {d['judge_model']}; 1-10)\n")
+        rows = []
+        for arm in [x for x in ARM_ORDER if x in d["models"]]:
+            m = d["models"][arm]["metrics"]
+            rows.append([arm, f"**{m['overall']:.2f}**", f"{m.get('turn_mean', float('nan')):.2f}"] +
+                        [f"{m['per_task'].get(t, float('nan')):.2f}" for t in MTB_TASKS] +
+                        [f"{m['n_turns_scored']}/{m['n_turns']}"])
+        W(fmt_table(["model", "overall", "turn mean"] + MTB_TASKS + ["turns scored"], rows))
+        B = "arm_b_sft_from_scratch"
+        pairs = [(B, o) for o in ("arm_a_pretrain", "arm_c_pretrain_then_sft")
+                 if B in d["models"] and o in d["models"]]
+        if pairs:
+            W("\nPaired difference in the official score, with a 95% bootstrap CI (dialogues "
+              "resampled within each task):\n")
+            W(fmt_table(["comparison", "Δ overall", "95% CI"],
+                        [[f"{x} − {y}", f"{p:+.3f}", f"[{lo:+.3f}, {hi:+.3f}]"]
+                         for x, y in pairs for p, lo, hi in [mtbench_paired(ext, d, x, y)]]))
+        W("\nOfficial rubrics and aggregation (OpenCompass): each judged turn is scored 1-10, a "
+          "dialogue takes its worst turn, a task averages its dialogues, and `overall` averages "
+          "the 13 tasks. `turn mean` (not official) averages all judged turns without the worst-turn rule. 'Single-turn' (as in the paper): each judged turn is one prompt holding "
+          "the gold earlier turns plus the current user message, and the model answers once.\n")
+
+    f = os.path.join(ext, "alpacaeval.json")
+    if os.path.exists(f):
+        found = True
+        d = json.load(open(f))
+        W(f"### AlpacaEval 2.0 head-to-head (judge: `{d['judge']}`)\n")
+        rows = []
+        for base, r in d["vs"].items():
+            rows.append([f"{d['model']} vs {base}", f"**{r['length_controlled_winrate']:.1f}%**",
+                         f"{r['win_rate']:.1f}% ± {r['standard_error']:.1f}",
+                         f"{r['win_margin']:+.1f}",
+                         f"{int(r['n_wins'])} / {int(r['n_wins_base'])} / {int(r['n_draws'])}"])
+        W(fmt_table(["comparison", "LC win rate", "raw win rate", "Δ win margin", "wins / losses / draws"],
+                    rows))
+        W("\n805 AlpacaEval instructions, with the baseline arm's outputs as the reference, as in "
+          "the paper's \"FI win rate\" column. LC = length-controlled win rate (Dubois et al., "
+          "2024). Δ win margin = wins minus losses, in points. AlpacaEval drops the few judgments "
+          "where neither `m` nor `M` is among gpt-4o's top-5 tokens, so n is slightly under 805.\n")
+
+    gens = sorted(glob.glob(os.path.join(ext, "generations_*.json")))
+    if gens:
+        W("### Generation behaviour on the external prompts\n")
+        rows = []
+        for g in gens:
+            d = json.load(open(g))
+            for arm in [x for x in ARM_ORDER if x in d["models"]]:
+                ag = d["models"][arm]["aggregate"]
+                rows.append([d["benchmark"], arm, f"{ag['terminated_frac']:.2f}",
+                             f"{ag['mean_new_tokens']:.0f}", f"{ag['new_instruction_frac']:.2f}",
+                             f"{ag['empty_frac']:.2f}", f"{ag['prompt_truncated_frac']:.3f}"])
+        W(fmt_table(["benchmark", "model", "emits EOS", "mean new tokens", "starts new Instruction:",
+                     "empty", "prompt truncated"], rows))
+        W("\nOutput is cut where a model starts a new `Instruction:` pair, since what follows is a "
+          "self-written prompt and not the answer.\n")
+
+    if found:
+        W("**Deviations from the paper's evaluation:** AlpacaEval is judged by `gpt-4o-2024-11-20` "
+          "instead of GPT-4-Turbo, which OpenAI has retired; the prompt and logprob scoring are the "
+          "official AlpacaEval 2.0 ones. Generation is capped at 512 new tokens, because the models "
+          "have a 1024-token context. Longer prompts are left-truncated so the `Answer:` cue "
+          "survives. 135M parameters and 1B tokens, against the paper's 1.8B and ~23-300B.\n")
+    else:
+        W("Not run yet: see `scripts/run_external_evals.sh`.\n")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--runs-dir", default="runs")
@@ -118,10 +269,19 @@ def main():
         W(fmt_table(["run", "step", "pretrain_val ppl", "sft_val ppl"], rows))
         W("")
 
+    # ---------------- external benchmarks (the paper's protocol) ----------------
+    write_external(W, os.path.join(a.results_dir, "external"))
+
+    W("## Supplementary: in-distribution diagnostics (not the paper's protocol)\n")
+    W("Sections 4-7 are kept as diagnostics only. Perplexity and log-likelihood multiple "
+      "choice are metrics the paper explicitly declines to use, and the prompts in sections 6-7 "
+      "are held-out FineInstructions pairs: the same synthetic distribution arm B trains on, so "
+      "those comparisons favour B by construction. Use section 3 for conclusions.\n")
+
     # ---------------- perplexity matrix ----------------
     pf = os.path.join(a.results_dir, "perplexity_matrix.json")
     if os.path.exists(pf):
-        W("## 3. Cross-format held-out perplexity\n")
+        W("## 4. Cross-format held-out perplexity\n")
         data = json.load(open(pf))
         for scope in ("all_tokens", "answer_tokens_only"):
             sub = [r for r in data if r.get("scope") == scope]
@@ -143,7 +303,7 @@ def main():
     # ---------------- benchmarks ----------------
     bfs = sorted(glob.glob(os.path.join(a.results_dir, "benchmarks_*.json")))
     if bfs:
-        W("## 4. Zero-shot benchmarks (length-normalized log-likelihood)\n")
+        W("## 5. Zero-shot benchmarks (length-normalized log-likelihood)\n")
         allrows = []
         for f in bfs:
             allrows += json.load(open(f))
@@ -174,7 +334,7 @@ def main():
     gfs = sorted(glob.glob(os.path.join(a.results_dir, "generations*.json")))
     for gi, f in enumerate(gfs):
         d = json.load(open(f))
-        W(f"## 5{'abcdefgh'[gi]}. Free-form instruction following (`{os.path.basename(f)}`, "
+        W(f"## 6{'abcdefgh'[gi]}. Free-form instruction following, held-out FineInstructions prompts (`{os.path.basename(f)}`, "
           f"prompt_style={d.get('prompt_style')})\n")
         keys = ["token_f1", "rouge_l", "terminated_frac", "mean_new_tokens",
                 "distinct_3gram", "echoes_instruction_frac", "empty_frac"]
@@ -194,7 +354,7 @@ def main():
     jf = os.path.join(a.results_dir, "judge.json")
     if os.path.exists(jf):
         d = json.load(open(jf))
-        W(f"## 6. LLM-as-judge (model: {d.get('judge_model')})\n")
+        W(f"## 7. LLM-as-judge on held-out FineInstructions prompts (model: {d.get('judge_model')})\n")
         if "pairwise" in d:
             pw = d["pairwise"]
             A, B = pw["arm_a"], pw["arm_b"]
@@ -211,7 +371,7 @@ def main():
                          for k, v in d["absolute"].items()]))
             W("")
     else:
-        W("## 6. LLM-as-judge\n")
+        W("## 7. LLM-as-judge on held-out FineInstructions prompts\n")
         W("Not run (no Anthropic credential available in this environment). "
           "`src/evaluation/judge.py` implements the paper's judge protocols "
           "(AlpacaEval-style pairwise win rate + MT-Bench-style 1-10 scoring) over the "

@@ -92,93 +92,111 @@ is the correct from-scratch init, and an all-ones vector trivially correlates wi
 pretrained near-ones norm vector. Only tensors that actually store learned knowledge
 (embeddings, attention/MLP projections) decide the verdict.
 
-## Status (as of 2026-11-09)
+## Status (as of 2026-11-20)
 
 **Complete.** All three arms are trained to their full budgets (A and B: 1B tokens / 7,629
-steps each; C: A's final checkpoint + 50M SFT tokens / 381 steps), the full eval suite has
-run, and the LLM judge (claude-opus-5-5, Batch API, ~$2.66) has scored them. Final
-models are in `runs/*/hf`; every number below comes from
-**[`results/REPORT.md`](results/REPORT.md)** (regenerate with `python3 src/report.py`).
+steps each; C: A's final checkpoint + 50M SFT tokens / 381 steps). They have been evaluated
+with **the paper's protocol on external benchmarks**: MixEval, MT-Bench-101 and AlpacaEval,
+judged by GPT-5 mini and gpt-4o for about $20 of OpenAI API usage. Final models are in
+`runs/*/hf`; every number below comes from **[`results/REPORT.md`](results/REPORT.md)**
+(regenerate with `python3 src/report.py`).
 
-Not yet done (optional): a pairwise B-vs-C judge run, a second seed, and anything at
-larger scale (see "Deviations").
+An earlier version of this README drew its headline from held-out FineInstructions prompts.
+Those come from the same synthetic distribution arm B trains on, so that comparison favoured
+B by construction. Those numbers are now only a supplementary diagnostic (below).
+
+Not yet done (optional): a second seed, and anything at larger scale (see "Deviations").
 
 ## Findings
 
-**Headline: at an identical 1B-token budget, training from scratch on instruction-format
-data (B) beats standard raw-document pretraining (A) on instruction following, gives up
-nothing on knowledge benchmarks, and matches the classic pretrain → SFT pipeline (C).**
-That is the paper's claim, reproduced directionally at 135M params.
+**Headline: at an identical 1B-token budget and on benchmarks no arm trained on,
+instruction-format pretraining (B) beats standard raw-document pretraining (A) on all three of
+the paper's benchmarks. That is the paper's claim, reproduced at 135M params. Against the
+classic pretrain → SFT pipeline (C) the result is mixed: B wins the open-ended judged
+comparisons, and C wins on MixEval knowledge questions.** All absolute scores are low, since
+these are 135M models that loop and rarely stop.
 
-### 1. LLM-as-judge — B clearly beats A
-
-| | A (raw pretrain) | B (SFT-format from scratch) | C (pretrain → SFT) |
+| benchmark (paper's Table 1) | A (raw pretrain) | B (instruction format) | C (pretrain → SFT) |
 |---|---|---|---|
-| pairwise win rate, A vs B (n=150, both orientations) | 21.0% | **68.7%** | — |
-| absolute helpfulness, 1–10 (n=150) | 1.63 | **2.15** | 2.13 |
+| MixEval Standard, accuracy % | 23.4 | 26.3 | **29.2** |
+| MixEval Hard, accuracy % | 16.9 | 18.3 | **20.2** |
+| MT-Bench-101 single-turn, 1–10 | 1.14 | **1.26** | 1.22 |
+| AlpacaEval 2.0 LC win rate **of B** vs this arm | 59.1% | — | 55.8% |
 
-Ties were 10.3%, and the judge gave the same verdict in both orientations 89% of the time,
-so position bias isn't driving the result. On absolute score B and C are tied (2.15 vs
-2.13), even though C saw ~5% more tokens. Absolute scores are low for every arm: these are
-135M-parameter models, and all three still loop and repeat a lot (see
-`results/generations_template.md`).
+### 1. B vs raw-document pretraining (A): B is ahead on every benchmark
 
-### 2. Cross-format perplexity — each arm is best on its own format, but B's lead is bigger
-
-| model | raw docs (pretrain_val) | instruction pairs (sft_val) | sft_val, answer tokens only |
-|---|---|---|---|
-| A | **16.11** | 15.63 | 13.62 |
-| B | 18.17 | **10.35** | **10.35** |
-| C | 16.57 | 10.92 | 10.38 |
-
-B pays +13% PPL on raw documents but gains −34% on instruction data, versus A. Fifty
-million SFT tokens let C nearly catch up with B on answer tokens (10.38 vs 10.35) while
-keeping most of A's raw-document fit. Training loss is **not** comparable across arms
-(different text), so use this table, not the loss curves.
-
-### 3. Zero-shot benchmarks — no knowledge penalty for B
-
-Mean acc_norm over the tasks scored in each format:
-
-| model | raw-continuation prompt | instruction-template prompt |
+| | B − A | 95% CI |
 |---|---|---|
-| A | 39.9 | 41.9 |
-| B | 40.7 | 41.8 |
-| C | 40.6 | **43.4** |
+| MixEval Standard | +3.0 pts | [+1.5, +4.6] |
+| MixEval Hard | +1.5 pts | [−1.5, +4.3] (n.s.) |
+| MT-Bench-101 | +0.12 | [+0.08, +0.16] |
+| AlpacaEval 2.0 | 59.1% LC win rate (60.1% ± 1.5 raw; 489 wins / 314 losses) | |
 
-The arms are within ~1.5 points of each other, and that is mostly noise: each task uses a
-500-item subset, which gives a standard error of about ±2 points per task. The one large gap
-is BoolQ, where B and C (≈63%) beat A (≈53%). Treat it with care: ~62% of BoolQ answers are
-"yes", so this mostly shows that the instruction-trained arms learned to give a calibrated
-yes/no answer, not that they know more. A scores better on ARC-easy and SciQ, and B on
-OpenBookQA and LAMBADA, all by a few points.
+Paired bootstrap CIs. B's MixEval gain shows up in both halves: free-form 9.1% vs 5.2% and
+multiple choice 43.6% vs 41.5%. It's not letter bias. Every arm beats the best single-letter
+baseline (28.8%), and A is the *most* biased arm, picking "A" for 62% of questions.
 
-### 4. Free-form generation — B answers and stops; A rambles
+The size of the effect shrinks once the leak is removed. On held-out FineInstructions prompts
+the judge gave B a 68.7% vs 21.0% pairwise win over A. On AlpacaEval it is 59.1%.
 
-| model | token-F1 (bare prompt) | token-F1 (template) | emits EOS (template) |
+### 2. B vs pretrain → SFT (C): mixed
+
+| | B − C | 95% CI |
+|---|---|---|
+| MixEval Standard | −2.9 pts | [−4.4, −1.3] |
+| MixEval Hard | −1.9 pts | [−4.7, +0.9] (n.s.) |
+| MT-Bench-101 | +0.05 | [+0.01, +0.08] |
+| AlpacaEval 2.0 | 55.8% LC win rate for B (58.0% ± 1.6 raw; 461 wins / 341 losses) | |
+
+C's MixEval lead comes from multiple choice (50.9% vs 43.6%). On free-form questions B is
+slightly ahead (9.1% vs 7.5%). B wins the open-ended AlpacaEval comparison. B's MT-Bench-101
+edge is only on the official worst-turn score: on the unweighted per-turn mean, C is
+slightly higher (1.73 vs 1.68). C also saw ~5% more tokens (1B + 50M). The paper has no
+pretrain → SFT arm, so this comparison goes beyond its claim.
+
+### 3. Generation behaviour
+
+| emits EOS before the 512-token cap | AlpacaEval | MT-Bench-101 | MixEval |
 |---|---|---|---|
-| A | 0.158 | 0.149 | 0% |
-| B | **0.208** | 0.191 | **26%** |
-| C | 0.190 | **0.200** | 14% |
+| A | 0.1% | 0.0% | 0.0% |
+| B | **22%** | **27%** | **20%** |
+| C | 10% | 7% | 7% |
 
-A never stops on its own and often just continues the prompt as if it were a document. B
-has the highest reference overlap with the bare prompt, is the only arm that regularly
-ends its answer, and has the most diverse output (distinct-3gram 0.415 vs 0.245 for A).
+A almost never ends its answer. B ends it most often, which is part of why it wins judged
+comparisons. AlpacaEval's length control reduces this effect but doesn't remove it
+(59.1% LC vs 60.1% raw).
+
+### Supplementary: in-distribution diagnostics
+
+These are *not* the paper's protocol. The paper declines perplexity and log-likelihood
+multiple choice, and the generation and judge diagnostics use held-out FineInstructions
+prompts, which are B's own training distribution. They are kept in REPORT.md sections 4–7:
+
+* **Cross-format perplexity:** each arm is best on its own format. B pays +13% PPL on raw
+  documents and gains −34% on instruction data, versus A.
+* **Log-likelihood zero-shot benchmarks** (ARC, SciQ, PIQA, …): all arms are within ~1.5
+  points, which is noise.
+* **Held-out FineInstructions prompts:** claude-opus-5-5 pairwise judging gave B 68.7% vs A
+  21.0%. This overstates the external result (59.1% on AlpacaEval) because of the leak.
 
 ### Caveats
 
-* One seed per arm. The judge and perplexity gaps are large, but the benchmark gaps are not
-  significant.
-* 135M params and 1B tokens, against the paper's 1.8B params and ~23B tokens. The effect's
-  direction matches the paper; its size at scale is untested here.
+* One seed per arm. CIs above cover item sampling, not training-seed variance.
+* 135M params and 1B tokens, against the paper's 1.8B params and ~23–300B tokens. Every arm
+  is near the floor on MT-Bench-101, where a dialogue scores its worst turn, so that
+  benchmark separates the arms only weakly.
+* AlpacaEval is judged by gpt-4o-2024-11-20, since the paper's GPT-4-Turbo has been retired.
+  See "Deviations".
 * Arm A was interrupted and resumed once (details below). The train loss didn't move across
   the resume.
 
 ## Results
 
-The full tables, including per-task benchmarks, perplexity during training and the
-generation metrics, are in **[`results/REPORT.md`](results/REPORT.md)**. Side-by-side samples
-are in `results/generations_{bare,template}.md`, and raw judge verdicts in `results/judge.json`.
+The full tables, including per-benchmark MixEval scores, per-task MT-Bench-101 scores, CIs,
+and the supplementary diagnostics, are in **[`results/REPORT.md`](results/REPORT.md)**.
+Per-item judge verdicts and scores for the external benchmarks are in `results/external/`.
+The raw generations, judge responses and AlpacaEval annotations (~150 MB) are not committed.
+`scripts/run_external_evals.sh` regenerates them.
 
 ## Setup
 
@@ -209,10 +227,12 @@ done
 # 3. train all three arms sequentially (TOKENS sets the per-arm budget)
 TOKENS=1000000000 bash scripts/run_experiments.sh
 
-# 4. evaluate + build the report
-bash scripts/run_evals.sh
+# 4. the paper's evaluation: MixEval, MT-Bench-101, AlpacaEval (needs OPENAI_API_KEY in .env)
+python3 -m venv .venv-alpaca && .venv-alpaca/bin/pip install alpaca-eval "setuptools<81"   # once
+bash scripts/run_external_evals.sh
 
-# 5. optional: LLM-as-judge (needs a credential)
+# 5. optional: in-distribution diagnostics (perplexity, log-likelihood MC, held-out FI prompts)
+bash scripts/run_evals.sh
 export ANTHROPIC_API_KEY=...
 python3 src/evaluation/judge.py --generations results/generations_template.json \
   --a arm_a_pretrain --b arm_b_sft_from_scratch --mode both
@@ -236,12 +256,26 @@ python3 src/export_ckpt.py --run runs/arm_a_pretrain   # -> runs/arm_a_pretrain/
 
 ## Evaluation suite
 
+**Headline evaluation: the paper's protocol, on external benchmarks.** No arm was trained
+on any of these prompts.
+
+| script | what it measures |
+|---|---|
+| `src/evaluation/external_generate.py` | greedy answers from every arm on MixEval 2024-08-11 (Standard 3,995 + Hard 1,000), MT-Bench-101 (3,615 judged turns, single-turn) and AlpacaEval (805), each prompt wrapped in `Instruction: ...\n\nAnswer: ` as in the paper. |
+| `src/evaluation/external_judge.py` | MixEval and MT-Bench-101 graded by GPT-5 mini (the paper's judge) via the OpenAI Batch API, using each benchmark's official judge prompts and aggregation (vendored verbatim in `external_prompts.py`). Cached and resumable. |
+| `src/evaluation/external_alpacaeval.py` | AlpacaEval 2.0 length-controlled win rate of arm B against each baseline arm, via the official `alpaca_eval` package (own venv). |
+
+**Supplementary in-distribution diagnostics.** These are not the paper's protocol. The paper
+declines perplexity and log-likelihood multiple choice, and `generate.py`/`judge.py` draw their
+prompts from held-out FineInstructions pairs, which is arm B's own training distribution, so
+they favour B by construction.
+
 | script | what it measures |
 |---|---|
 | `src/evaluation/perplexity.py` | cross-format held-out PPL: every model × every format. The off-diagonal is the interesting part. Also reports answer-tokens-only PPL. |
 | `src/evaluation/benchmarks.py` | zero-shot ARC-e/-c, SciQ, PIQA, HellaSwag, WinoGrande, OpenBookQA, BoolQ, LAMBADA by length-normalized log-likelihood — scored under **both** a raw-continuation prompt and the instruction template, since a single format would bias the comparison toward whichever arm it suits. |
 | `src/evaluation/generate.py` | free-form generation on held-out instructions: token-F1 and ROUGE-L against the reference, plus reference-free signals (does it emit EOS instead of rambling? does it answer, or just continue the document with a new `Instruction:` header?). Writes side-by-side markdown. |
-| `src/evaluation/judge.py` | the paper's protocol: AlpacaEval-style pairwise win rate (each item judged in both orientations so position bias cancels) and MT-Bench-style 1–10 scoring, via the Batch API. |
+| `src/evaluation/judge.py` | pairwise win rate (both orientations) and 1–10 scoring of the `generate.py` outputs by claude-opus-5-5, with the FineInstructions reference answer shown to the judge. |
 
 ## Loss masking
 
@@ -261,9 +295,17 @@ Honest list — this is a single-RTX-3090 reproduction, not a replication at sca
 * **Tokenizer.** SmolLM2's 49k vocab (Apache-2.0, ungated) rather than the paper's Llama-3
   tokenizer. `--model-id` swaps it; the token dtype widens to uint32 automatically above a
   64k vocab.
-* **Evaluation.** MixEval / MT-Bench-101 / AlpacaEval are replaced by the suite above.
-  `judge.py` implements the same judge protocols (run here with claude-opus-5-5 as the
-  judge, on 150 held-out instructions).
+* **AlpacaEval judge.** The paper used GPT-4-Turbo, which OpenAI has retired (the API
+  returns "model has been deprecated"). We use `gpt-4o-2024-11-20` with the official
+  AlpacaEval 2.0 prompt and logprob-weighted scoring; only the model name differs from the
+  official `weighted_alpaca_eval_gpt4_turbo` config. MixEval and MT-Bench-101 use the
+  paper's GPT-5 mini (`gpt-5-mini-2025-08-07`).
+* **Generation length.** Capped at 512 new tokens (MixEval's official close-ended cap) and
+  bounded by the models' 1024-token context. Longer prompts are left-truncated so the
+  `Answer:` cue survives. The paper doesn't state a cap.
+* **MT-Bench-101 "single-turn".** The paper doesn't say how it flattened dialogues. Here each
+  judged turn is one prompt holding the gold earlier turns plus the current message. Judging
+  and aggregation are the official ones.
 * **Arm C token accounting.** Arm C continues from arm A's *final* checkpoint, so it sees
   1B + 50M tokens — about 5% more than arms A and B. If arm B still wins on
   instruction-following, it wins despite that handicap.
@@ -288,12 +330,15 @@ src/report.py                 aggregate all artifacts -> results/REPORT.md
 src/data/download.py          fetch parquet shards + judge score files
 src/data/prepare_data.py      judge filter, matched doc pool, tokenize, pack
 src/data/loader.py            memmap windows + seeded epoch-aware shuffle
-src/evaluation/               perplexity, benchmarks, generation, judge
+src/evaluation/external_*.py  the paper's evaluation: MixEval, MT-Bench-101, AlpacaEval
+src/evaluation/alpaca_configs AlpacaEval judge config (official prompt, gpt-4o)
+src/evaluation/               in-distribution diagnostics: perplexity, benchmarks, generation, judge
 tests/test_loss.py            chunked loss == full-batch cross-entropy (loss and grads)
 tests/test_scoring.py         vectorized benchmark scorer == naive reference loop
 tests/test_init.py            arms share identical init; init carries no pretrained weights
 scripts/run_experiments.sh    all three arms, sequentially
-scripts/run_evals.sh          full evaluation + report
+scripts/run_external_evals.sh the paper's evaluation (external benchmarks) + report
+scripts/run_evals.sh          in-distribution diagnostics + report
 scripts/run_all.sh            train + eval, holding a sleep inhibitor
 results/REPORT.md             all result tables (generated)
 results/*.json, *.md          raw eval outputs, side-by-side generations, judge verdicts

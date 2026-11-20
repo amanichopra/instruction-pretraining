@@ -1,0 +1,34 @@
+{
+ "judge": "weighted_alpaca_eval_gpt-4o-2024-11-20",
+ "model": "arm_b_sft_from_scratch",
+ "vs": {
+  "arm_a_pretrain": {
+   "win_rate": 60.1416247233836,
+   "standard_error": 1.533815074973175,
+   "mode": "community",
+   "avg_length": 1468,
+   "n_wins": 489,
+   "n_wins_base": 314,
+   "n_draws": 0,
+   "n_total": 803,
+   "discrete_win_rate": 60.89663760896637,
+   "length_controlled_winrate": 59.11451373179079,
+   "lc_standard_error": 0.20146338337372324,
+   "win_margin": 21.793275217932752
+  },
+  "arm_c_pretrain_then_sft": {
+   "win_rate": 58.01491681424649,
+   "standard_error": 1.5812061152284502,
+   "mode": "community",
+   "avg_length": 1468,
+   "n_wins": 461,
+   "n_wins_base": 341,
+   "n_draws": 0,
+   "n_total": 802,
+   "discrete_win_rate": 57.48129675810474,
+   "length_controlled_winrate": 55.7585492168133,
+   "lc_standard_error": 0.23517352892703058,
+   "win_margin": 14.962593516209477
+  }
+ }
+}
