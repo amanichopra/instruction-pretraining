@@ -1,0 +1,30 @@
+{"id": "fact-capital-fr", "category": "qa_factual", "prompt": "What is the capital of France?", "check": {"type": "contains_any", "values": ["Paris"]}}
+{"id": "fact-capital-jp", "category": "qa_factual", "prompt": "What is the capital of Japan?", "check": {"type": "contains_any", "values": ["Tokyo"]}}
+{"id": "fact-president", "category": "qa_factual", "prompt": "Who was the first president of the United States?", "check": {"type": "contains_any", "values": ["Washington"]}}
+{"id": "fact-largest-planet", "category": "qa_factual", "prompt": "What is the largest planet in our solar system?", "check": {"type": "contains_any", "values": ["Jupiter"]}}
+{"id": "fact-water", "category": "qa_factual", "prompt": "What two elements make up water?", "check": {"type": "contains_all", "values": ["hydrogen", "oxygen"]}}
+{"id": "math-7x8", "category": "arithmetic", "prompt": "What is 7 times 8?", "check": {"type": "contains_any", "values": ["56"]}}
+{"id": "math-12plus15", "category": "arithmetic", "prompt": "What is 12 plus 15?", "check": {"type": "contains_any", "values": ["27"]}}
+{"id": "math-100minus37", "category": "arithmetic", "prompt": "What is 100 minus 37?", "check": {"type": "contains_any", "values": ["63"]}}
+{"id": "math-half-of-50", "category": "arithmetic", "prompt": "What is half of 50?", "check": {"type": "contains_any", "values": ["25"]}}
+{"id": "list-fruits", "category": "list_format", "prompt": "List three fruits.", "check": {"type": "min_distinct_from", "values": ["apple", "banana", "orange", "grape", "mango", "pear", "peach", "strawberry", "pineapple", "kiwi", "lemon", "cherry", "melon", "plum", "lime"], "min": 2}}
+{"id": "list-colors", "category": "list_format", "prompt": "Name three colors.", "check": {"type": "min_distinct_from", "values": ["red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "brown", "gray", "grey"], "min": 2}}
+{"id": "list-animals", "category": "list_format", "prompt": "List three animals.", "check": {"type": "min_distinct_from", "values": ["dog", "cat", "horse", "cow", "lion", "tiger", "bear", "elephant", "bird", "fish", "snake", "rabbit", "mouse", "sheep", "goat", "pig", "wolf", "fox", "deer"], "min": 2}}
+{"id": "trans-good-morning", "category": "translation", "prompt": "Translate 'good morning' into French.", "check": {"type": "contains_any", "values": ["bonjour", "bon matin"]}}
+{"id": "trans-thank-you", "category": "translation", "prompt": "Translate 'thank you' into Spanish.", "check": {"type": "contains_any", "values": ["gracias"]}}
+{"id": "trans-hello-german", "category": "translation", "prompt": "How do you say 'hello' in German?", "check": {"type": "contains_any", "values": ["hallo", "guten tag"]}}
+{"id": "def-gravity", "category": "explanation", "prompt": "Explain what gravity is in one sentence.", "check": {"type": "contains_any", "values": ["force", "pull", "attract", "mass", "weight"]}}
+{"id": "def-photosynthesis", "category": "explanation", "prompt": "What is photosynthesis?", "check": {"type": "contains_any", "values": ["light", "sunlight", "energy", "plant"]}}
+{"id": "def-evaporation", "category": "explanation", "prompt": "What is evaporation?", "check": {"type": "contains_any", "values": ["liquid", "gas", "vapor", "water", "heat"]}}
+{"id": "antonym-hot", "category": "word_relation", "prompt": "What is the opposite of hot?", "check": {"type": "contains_any", "values": ["cold", "cool"]}}
+{"id": "antonym-big", "category": "word_relation", "prompt": "What is the opposite of big?", "check": {"type": "contains_any", "values": ["small", "little", "tiny"]}}
+{"id": "antonym-up", "category": "word_relation", "prompt": "What is the opposite of up?", "check": {"type": "contains_any", "values": ["down"]}}
+{"id": "rhyme-cat", "category": "word_relation", "prompt": "Give a word that rhymes with cat.", "check": {"type": "contains_any", "values": ["hat", "bat", "rat", "mat", "sat", "fat", "pat", "flat", "that", "chat"]}}
+{"id": "complete-sky", "category": "completion_sense", "prompt": "Complete the sentence: The sky is", "check": {"type": "contains_any", "values": ["blue", "clear", "cloudy", "gray", "grey", "dark", "bright"]}}
+{"id": "complete-grass", "category": "completion_sense", "prompt": "Complete the sentence: Grass is usually the color", "check": {"type": "contains_any", "values": ["green"]}}
+{"id": "count-days-week", "category": "qa_factual", "prompt": "How many days are in a week?", "check": {"type": "contains_any", "values": ["seven", "7"]}}
+{"id": "count-months-year", "category": "qa_factual", "prompt": "How many months are in a year?", "check": {"type": "contains_any", "values": ["twelve", "12"]}}
+{"id": "spell-reverse", "category": "manipulation", "prompt": "Spell the word 'dog' backwards.", "check": {"type": "contains_any", "values": ["god"]}}
+{"id": "first-letter", "category": "manipulation", "prompt": "What is the first letter of the word 'apple'?", "check": {"type": "contains_any", "values": ["a"]}}
+{"id": "yesno-fish-swim", "category": "qa_factual", "prompt": "Can fish swim? Answer yes or no.", "check": {"type": "contains_any", "values": ["yes"]}}
+{"id": "yesno-sun-cold", "category": "qa_factual", "prompt": "Is the sun cold? Answer yes or no.", "check": {"type": "contains_any", "values": ["no"]}}
