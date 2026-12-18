@@ -236,7 +236,10 @@ families.
 \begin{table*}[t]
   \caption{Open-ended benchmarks with an LLM judge (FineInstructions protocol). MixEval in accuracy \%,
     MT-Bench-101 on a 1--10 scale, AlpacaEval as the LC win rate of the instruction-format model against
-    the raw model. Brackets: paired 95\% bootstrap CI of the difference. Our rows use the
+    the raw model. Brackets: paired 95\% bootstrap CI of the difference. The 135M model was trained two ways: with
+    \armBs\ in the FineInstructions \texttt{Instruction:/Answer:} format, so both models are prompted in the same
+    format (1B tokens), and with \armBs\ in ChatML, so each model is prompted in a different format (raw text with
+    \texttt{Instruction:/Answer:}, \armBs\ with ChatML; 50B tokens). The 135M rows use the
     \texttt{gpt-5.4-mini} judge; the paper's rows used the retired \texttt{gpt-5-mini}, so compare
     \emph{gains}, not absolute scores, across rows.}
   \label{tab:judged}
@@ -247,19 +250,19 @@ families.
         \toprule
         Study & Model & MixEval Std & MixEval Hard & MT-Bench-101 & AlpacaEval LC \\
         \midrule
-        \multirow{3}{*}{Ours, 135M, 1B tok.} & \armAs                        & 20.1 & 14.7 & 1.18 & --- \\
+        \multirow{3}{*}{\shortstack[l]{135M, 1B tok.\\same format}} & \armAs                        & 20.1 & 14.7 & 1.18 & --- \\
                                               & \armBs                        & 29.7 & 19.1 & 1.40 & 59.1\% vs.\ \armAs \\
                                               & \armC\ (\armAs + 50M tok.)    & 31.4 & 19.0 & 1.36 & \armBs\ wins 55.8\% \\
         \cmidrule(l){2-6}
                                               & \armBs\ $-$ \armAs             & $+9.6$ [$+8.2,+11.1$] & $+4.4$ [$+1.4,+7.1$] & $+0.23$ [$+0.16,+0.29$] & \\
                                               & \armBs\ $-$ \armC             & $-1.7$ [$-3.2,-0.1$] & $+0.1$ [$-2.6,+2.9$] & $+0.04$ [$-0.03,+0.11$] & \\
         \midrule
-        \multirow{3}{*}{135M, 50B tok.}   & \armAs                  & 25.5 & 16.7 & 1.60 & --- \\
+        \multirow{3}{*}{\shortstack[l]{135M, 50B tok.\\different formats}}   & \armAs                  & 25.5 & 16.7 & 1.60 & --- \\
                                               & \armBs\ (ChatML)   & 36.7 & 25.7 & 1.86 & 54.1\% vs.\ \armAs \\
                                               & difference                   & $+11.2$ [$+9.4,+12.9$] & $+9.0$ [$+6.0,+11.9$] & $+0.26$ [$+0.18,+0.34$] & \\
         \midrule
-        Paper, 1.8B, 300B tok.               & Nemotron-CC $\rightarrow$ FI & 24.0 $\rightarrow$ 33.0 & 17.1 $\rightarrow$ 21.8 & 3.5 $\rightarrow$ 3.9 & 63.6\% \\
-        Paper, 1.8B, 23B tok.                & IPT corpus $\rightarrow$ FI  & 17.8 $\rightarrow$ 31.7 & 14.0 $\rightarrow$ 19.2 & 1.9 $\rightarrow$ 2.8 & 73.6\% \\
+        FI paper, 1.8B, 300B tok.               & Nemotron-CC $\rightarrow$ FI & 24.0 $\rightarrow$ 33.0 & 17.1 $\rightarrow$ 21.8 & 3.5 $\rightarrow$ 3.9 & 63.6\% \\
+        FI paper, 1.8B, 23B tok.                & IPT corpus $\rightarrow$ FI  & 17.8 $\rightarrow$ 31.7 & 14.0 $\rightarrow$ 19.2 & 1.9 $\rightarrow$ 2.8 & 73.6\% \\
         \bottomrule
       \end{tabular}}
     \end{small}
@@ -565,13 +568,13 @@ so it serves as a second-width replication, not a scale axis.
 \begin{table*}[t]
   \caption{Published claims against our measurements. FI: FineInstructions \citep{patel2026fineinstructions},
     1.8B; ICH: Implicit Curriculum Hypothesis \citep{liu2026implicit}, public checkpoints of 410M--13B.
-    ``Ours'' gives the 135M 1B-token / 50B-token result where both exist.}
+    The 135M column gives the 1B-token / 50B-token result where both exist.}
   \label{tab:agree}
   \begin{center}
     \begin{small}
             \begin{tabular}{llll}
         \toprule
-        Claim & Paper & Ours & Agree? \\
+        Claim & Paper & 135M & Agree? \\
         \midrule
         FI $>$ raw, MixEval Std   & $+9.0$ & $+9.6$ / $+11.2$ & yes \\
         FI $>$ raw, MT-Bench-101  & $+0.4$ & $+0.23$ / $+0.26$ & yes \\
@@ -602,7 +605,7 @@ skills are learned, not which come first.
 
 \begin{table}[t]
   \caption{Where SFT Pretraining beats Raw-Text Pretraining at 135M. Differences are SFT PT $-$ Raw-Text PT
-    (95\% paired bootstrap CI where available). ``Ours'': 1B-token runs; ``repl.'': the 135M model trained on 50B tokens.}
+    (95\% paired bootstrap CI where available). Pairs of values: 1B-token / 50B-token 135M models.}
   \label{tab:sftwins}
   \begin{center}
     \begin{small}
@@ -612,7 +615,7 @@ skills are learned, not which come first.
         \toprule
         Benchmark & SFT PT $-$ Raw-Text PT \\
         \midrule
-        \multicolumn{2}{l}{\emph{Judged, open-ended (ours / repl.)}} \\
+        \multicolumn{2}{l}{\emph{Judged, open-ended (1B / 50B tok.)}} \\
         MixEval Standard        & $+9.6$ / $+11.2$ \\
         MixEval Hard            & $+4.4$ / $+9.0$ \\
         MT-Bench-101 (1--10)    & $+0.23$ / $+0.26$ \\
@@ -620,19 +623,19 @@ skills are learned, not which come first.
         \quad format rephrasing (FR)  & 1.20 $\rightarrow$ 2.37 \\
         AlpacaEval LC win rate  & 59.1\% / 54.1\% \\
         \midrule
-        \multicolumn{2}{l}{\emph{Exact-scored (ours)}} \\
+        \multicolumn{2}{l}{\emph{Exact-scored (1B tok.)}} \\
         BoolQ, 5-shot           & $+11.4$ [$+9.0,+13.8$] \\
         BoolQ, 0-shot           & $+2.1$ [$+1.2,+3.1$] \\
         BoolQ, generative 5-shot & $+4.9$ [$+3.2,+6.5$] \\
         SIQA, gen.\ 5-shot, same instr.\ prompt & $+5.8$ [$+3.5,+8.3$] \\
         LAMBADA (trajectory runs, 2 seeds) & $+1$ to $+2$ \\
         \midrule
-        \multicolumn{2}{l}{\emph{Implicit Curriculum suite (ours, 2 seeds)}} \\
+        \multicolumn{2}{l}{\emph{Implicit Curriculum suite (1B tok., 2 seeds)}} \\
         Verbal comprehension (AUC) & $+0.05$ / $+0.04$ \\
         Tasks won at the end, same prompt & 16 / 20 of 81 \\
         Learned earlier in both seeds & negation, singular$\rightarrow$plural \\
         \midrule
-        \multicolumn{2}{l}{\emph{Behaviour (ours / repl.)}} \\
+        \multicolumn{2}{l}{\emph{Behaviour (1B / 50B tok.)}} \\
         Stops by itself (EOS), MixEval & 20\% vs.\ 0\% / 33\% vs.\ 0.2\% \\
         Instruction-format val.\ perplexity & 9.9 vs.\ 15.0 \\
         \bottomrule
