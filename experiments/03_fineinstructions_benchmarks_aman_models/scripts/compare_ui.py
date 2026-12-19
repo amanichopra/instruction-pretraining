@@ -5,7 +5,7 @@ Each model is prompted the way it was trained (fixed, no choice):
   sft_low  -> ChatML, exactly Aman's training format (chat_format.py, no system turn):
               "<|im_start|>user\\n{prompt}<|im_end|>\\n<|im_start|>assistant\\n"
 
-  /home/ansh/miniforge3/bin/python3 scripts/compare_ui.py            # http://localhost:7860
+  python3 scripts/compare_ui.py            # http://localhost:7860
   MODELS_DIR=/path/with/raw_135m,sft_low_135m python3 scripts/compare_ui.py --port 7860 --device cuda
 
 The history is kept in the browser (localStorage). "Download report" saves a self-contained HTML

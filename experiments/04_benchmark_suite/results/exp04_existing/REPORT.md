@@ -4,6 +4,8 @@ Each model in its own training format (A plain `Question: … Answer:`, B `Instr
 unless noted. Accuracy %, full test/validation splits. CI: paired bootstrap over items.
 **ll** = log-likelihood choice (lm-eval-harness style, acc_norm; MMLU/WinoGrande/BLiMP acc).
 **gen** = generative: options listed with letters, the model must write the letter (greedy).
+Note: for BoolQ the "chance" column shows 50, but always answering "yes" scores 62.2 (validation split);
+no arm beats that, so the BoolQ gaps reflect a bias toward "yes", not comprehension.
 
 | benchmark | shots | chance | A raw | B sft | B − A [95% CI] | same prompt: B − A (plain) | same prompt: B − A (instruction) | C | 
 |---|---|---|---|---|---|---|---|---|

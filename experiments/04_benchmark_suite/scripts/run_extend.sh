@@ -6,7 +6,7 @@
 # Re-running resumes each arm from its last checkpoint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY="${PY:-/home/ansh/miniforge3/bin/python3}"
+PY="${PY:-python3}"
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export TOKENIZERS_PARALLELISM=false
 # Power guard: full-power runs have tripped the house fuse. The cap resets to 350 W on

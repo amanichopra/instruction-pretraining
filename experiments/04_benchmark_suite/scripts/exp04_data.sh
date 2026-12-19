@@ -3,7 +3,7 @@
 # Validation stays data/tokens/*.val.bin (shard 2732, disjoint). Each step is skipped when done.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY=${PY:-/home/ansh/miniforge3/bin/python3}
+PY=${PY:-python3}
 O=data/tokens24; mkdir -p $O
 SHARDS=$(for i in $(seq 0 23); do printf "data/raw/train-%05d-of-02755.parquet " $i; done)
 for arm in pretrain sft; do

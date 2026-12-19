@@ -15,7 +15,7 @@
 # 3. report: results/exp04/REPORT.md
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY=${PY:-/home/ansh/miniforge3/bin/python3}
+PY=${PY:-python3}
 MAX_W=${MAX_W:-150}
 TOKENS=${TOKENS:-2690000000}
 R=runs_exp04; RES=results/exp04; L=logs/exp04; T=data/tokens24

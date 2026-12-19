@@ -30,14 +30,17 @@ Full table: [results/exp04_existing/REPORT.md](results/exp04_existing/REPORT.md)
 
 - **A near-tie overall.** Log-likelihood mean (IPT-9) 39.1 / 39.2 / 39.6 (A / B / C). B is
   significantly better on 3 of 35 rows and worse on 13.
-- **B (SFT pretraining) wins BoolQ**: +11.4 at 5-shot, +2.1 at 0-shot, +4.9 generative; it holds with
-  the same prompt for both models (+12.0 plain, +13.5 instruction). SIQA generative 5-shot with the same
+- **B's BoolQ lead is a "yes" bias, not reading comprehension**: +11.4 at 5-shot, +2.1 at 0-shot,
+  +4.9 generative, and it holds with the same prompt for both models (+12.0 plain, +13.5 instruction).
+  But 62.2% of BoolQ validation answers are "yes": B and C answer "yes" to every question at 0-shot
+  (scoring exactly 62.2) and 84-96% of the time at 5-shot, while A drops to 39% "yes" (48.1) at 5-shot.
+  No arm beats always-"yes". SIQA generative 5-shot with the same
   instruction prompt: +5.8.
 - **A (raw) wins grammar and some knowledge**: BLiMP 78.9 vs 75.7, ARC-Easy -5.2, CommonsenseQA -2.1.
 - **Generative MC exposes answer format**: at 0-shot A writes a valid letter 76% of the time, B 9%
   (22.6 vs 2.0); with 5 shots they tie (30.3 vs 31.2) and the CPT arm collapses (18.1).
 - MMLU is at chance for every arm.
-- The same-prompt control changes the log-likelihood means and gaps by < 2 points, so at 135M the
+- The same-prompt control changes the log-likelihood means and gaps by at most 2.5 points, so at 135M the
   prompt format does not drive the log-likelihood comparison.
 
 ## Prepared but not run
