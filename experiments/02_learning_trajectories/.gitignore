@@ -1,0 +1,13 @@
+# large local artifacts: regenerate with the commands in README.md
+/data/
+/runs/*/ckpt*/
+/runs/*/hf*/
+/logs/
+/scratch/
+__pycache__/
+.pytest_cache/
+/runs_curriculum*/*/*/ckpt*/
+/runs_curriculum*/*/*/hf*/
+/runs_curriculum*/*/*/snapshots/
+# per-item snapshot scores (~124 MB) are not committed; regenerate with src/evaluation/trajectory_eval.py
+results/**/*.items.jsonl.gz
