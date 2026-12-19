@@ -1,0 +1,53 @@
+{
+ "arm_a_pretrain": {
+  "mixeval_std": 20.08,
+  "mixeval_hard": 14.71,
+  "mixeval_std_ff": 6.21,
+  "mixeval_std_mc": 33.98,
+  "mc_top_letter": [
+   "A",
+   77.51503006012024
+  ],
+  "mtbench": 1.178,
+  "mtbench_turn_mean": 1.391,
+  "eos_mixeval": 0.0,
+  "tokens_mixeval": 506.8492492492492,
+  "gen_minutes": 14.258333333333333,
+  "eos_mtbench101": 0.027662517289073305,
+  "tokens_mtbench101": 509.57123098201936
+ },
+ "arm_b_sft_from_scratch": {
+  "mixeval_std": 29.69,
+  "mixeval_hard": 19.08,
+  "mixeval_std_ff": 13.87,
+  "mixeval_std_mc": 45.56,
+  "mc_top_letter": [
+   "A",
+   48.7374749498998
+  ],
+  "mtbench": 1.404,
+  "mtbench_turn_mean": 1.643,
+  "eos_mixeval": 19.63963963963964,
+  "tokens_mixeval": 421.0002002002002,
+  "gen_minutes": 14.251666666666667,
+  "eos_mtbench101": 26.50069156293223,
+  "tokens_mtbench101": 392.60165975103735
+ },
+ "diff": {
+  "mixeval_std": [
+   9.617021276595745,
+   8.165206508135169,
+   11.09386733416771
+  ],
+  "mixeval_hard": [
+   4.37,
+   1.43,
+   7.13
+  ],
+  "mtbench": [
+   0.2247333960739576,
+   0.16187211996207354,
+   0.2883009400005339
+  ]
+ }
+}

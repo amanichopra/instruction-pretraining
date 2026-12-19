@@ -1,0 +1,10 @@
+# large local artifacts: regenerate with the commands in README.md
+/data/
+/runs/*/ckpt*/
+/runs/*/hf*/
+/logs/
+/scratch/
+__pycache__/
+.pytest_cache/
+# judge caches are committed gzipped (gunzip -k to restore)
+results/external_rejudge_gpt54mini/judge_cache_*.jsonl

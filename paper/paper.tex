@@ -1,0 +1,852 @@
+%%%%%%%% ICML 2027 SUBMISSION %%%%%%%%%%%%%%%%%
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% Initial blind version:
+\usepackage[preprint]{icml2027}
+% Preprint:  \usepackage[preprint]{icml2027}
+% Camera-ready: \usepackage[accepted]{icml2027}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage[capitalize,noabbrev]{cleveref}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\usepackage{xspace}
+\newcommand{\armA}{Raw-Text Pretraining\xspace}
+\newcommand{\armB}{SFT Pretraining\xspace}
+\newcommand{\armC}{CPT\xspace}
+\newcommand{\armAs}{Raw-Text PT\xspace}
+\newcommand{\armBs}{SFT PT\xspace}
+\newcommand{\sig}[1]{\textbf{#1}}
+
+\icmltitlerunning{Is There Really a Difference Between Pretraining, CPT, and SFT?}
+
+\begin{document}
+
+\twocolumn[
+  \icmltitle{Is There Really a Difference Between Pretraining, CPT, and SFT?}
+
+  \icmlsetsymbol{equal}{*}
+
+  \begin{icmlauthorlist}
+    \icmlauthor{Aman Chopra}{cu}
+    \icmlauthor{Anshul Sadh-Gauri}{cu}
+    \icmlauthor{Egor Petrov}{cu}
+  \end{icmlauthorlist}
+
+  \icmlaffiliation{cu}{Columbia University, New York, NY, USA}
+
+  \icmlcorrespondingauthor{Aman Chopra}{aman.chopra@columbia.edu}
+  \icmlcorrespondingauthor{Anshul Sadh-Gauri}{as7798@columbia.edu}
+  \icmlcorrespondingauthor{Egor Petrov}{ep3349@columbia.edu}
+
+  \icmlkeywords{Pretraining, Instruction Tuning, Continued Pretraining, Synthetic Data, Learning Dynamics}
+
+  \vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+  Instruction data can enter a language model during pretraining, in a continued-pretraining (CPT)
+  stage, or in supervised fine-tuning; we ask whether that choice changes what a model learns or only
+  how it answers. Holding the source documents fixed, we pretrain SmolLM2 models of three sizes (135M,
+  360M and 1.7B), each from scratch on $\sim$50B tokens of either raw text (Raw-Text Pretraining) or the same text
+  rewritten as synthetic instruction--answer pairs by FineInstructions (SFT Pretraining); smaller, 1B-token runs
+  at 135M add a CPT arm and dense checkpoints. SFT Pretraining wins where the score depends on
+  producing an answer: LLM-judged open-ended benchmarks (MixEval $+9.6$ to $+11.2$ points) and, at 1.7B,
+  a chat-format instruction suite (60\% vs.\ 23\%); CPT on 5\% of the tokens recovers most of the judged
+  gain. Its one exact-scored gain, on BoolQ, is a bias toward answering ``yes''. Raw-Text Pretraining wins on the Implicit Curriculum task
+  suite, reaching higher answer log-probability on 61--68 of 81 tasks and learning skills
+  1.1--1.3$\times$ sooner on average, although both formats acquire skills in the same order ($\rho=0.93$ across
+  formats vs.\ $0.94$ across seeds). On log-likelihood benchmarks the formats tie at 135M (39.1 vs.\
+  39.2) while raw text leads by 25--27 points at 360M and 1.7B; because these benchmarks score
+  plain-text continuations, that gap measures fit to the raw format at least as much as knowledge, and
+  whether SFT Pretraining learns less remains open.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+The standard recipe for a language model separates \emph{pretraining} on raw web text from
+\emph{post-training} on instruction--response pairs \citep{wei2022flan,ouyang2022instructgpt}.
+Recent work blurs this boundary from both sides. Instruction Pre-Training augments raw text with
+synthesized question--answer pairs during pretraining \citep{cheng2024instruction}; FineInstructions
+goes further and converts entire pretraining corpora into instruction--answer pairs, reporting that a
+model pretrained only on that format beats one pretrained on the source documents on open-ended
+benchmarks \citep{patel2026fineinstructions}; and unified training argues that pretraining, mid-training,
+SFT and RL are one weighted-likelihood objective applied to different mixtures \citep{song2026single}.
+If the boundary is that thin, the natural question is whether the stage at which instruction data
+enters a model matters at all: \emph{is there really a difference between pretraining, continued
+pretraining (CPT), and SFT?}
+
+We study this with SmolLM2 models at three sizes (135M, 360M and 1.7B), each pretrained on $\sim$50B
+tokens of raw text or of its instruction rewrite. To isolate the stage at which instruction data enters,
+we also train three controlled 1B-token variants at 135M on one GPU. These read the same 2.1M source
+documents, so only the format and the stage differ:
+\begin{itemize}
+  \item \armA: standard pretraining on the raw documents;
+  \item \armB: pretraining from scratch on the documents' instruction--answer pairs (``SFT-format
+        pretraining'', as in FineInstructions);
+  \item \armC: \armA\ followed by a short continued-pretraining stage on the same instruction data
+        (50M tokens, 5\% of the budget), i.e.\ the classic pretrain-then-instruction-tune pipeline.
+\end{itemize}
+The 50B-token models use ChatML for \armB\ and make one pass over their data, at or beyond the
+compute-optimal token count \citep{hoffmann2022chinchilla}; the 1B-token runs also provide dense
+checkpoints for the trajectory analysis.
+
+We evaluate the arms in four complementary ways and find that they disagree in an informative way:
+\begin{enumerate}
+  \item \textbf{Open-ended, judged benchmarks} (MixEval, MT-Bench-101, AlpacaEval 2.0;
+        \cref{sec:judged}): the instruction format wins at both 1B and 50B tokens, reproducing the direction
+        and roughly the size of the FineInstructions result. CPT on 5\% of the tokens recovers
+        most of the gain.
+  \item \textbf{The Implicit Curriculum task suite} \citep{liu2026implicit} (\cref{sec:curriculum}):
+        raw text is better. It ends with higher answer log-probability on 61--68 of 81 elemental tasks in
+        every run (two seeds at 135M, one at 481M) and acquires skills 1.1--1.3$\times$ sooner on average,
+        leading in 11 of 12 task families. The \emph{order} of acquisition, however, is as similar across formats as
+        across seeds.
+  \item \textbf{Exact-scored benchmarks at 135M} (35 rows over 12 benchmarks; \cref{sec:exact}): a
+        near-tie. Raw text is better on grammar (BLiMP), ARC-Easy and CommonsenseQA; the instruction format
+        leads only on BoolQ, through a bias toward ``yes'' (no model beats always answering ``yes''); both are
+        at chance on MMLU, and the largest gaps come from \emph{answer format}.
+  \item \textbf{Scale} (360M and 1.7B, $\sim$50B tokens; \cref{sec:scale}): raw text leads the
+        core-7 log-likelihood average by 24.6 and 27.0 points and the instruction-format models peak
+        early and then decline, but these benchmarks are scored in plain-text format only. In chat format
+        the 1.7B instruction model answers an instruction suite far better (60\% vs.\ 23\%; at 360M raw text
+        still leads, 53\% vs.\ 43\%), so how much of the gap is knowledge rather than format is open.
+\end{enumerate}
+We also document two evaluation pitfalls that change the size of the headline effect by a factor of
+three: the identity of the LLM judge, and the prompt template given to the raw-text model
+(\cref{sec:protocol}).
+
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Instruction data during pretraining.}
+Multitask and instruction-formatted data have long been mixed into pretraining
+\citep{raffel2020t5,wei2022flan,longpre2023flan}. Instruction Pre-Training \citep{cheng2024instruction}
+augments one fifth of a raw corpus with synthesized pairs and reports gains on standard benchmarks
+for 500M and 1.3B models. FineInstructions \citep{patel2026fineinstructions} rewrites Nemotron-CC
+documents \citep{su2024nemotroncc} into $\sim$1B synthetic instruction--answer pairs and pretrains
+on them alone, evaluating with MixEval, MT-Bench-101 and AlpacaEval because perplexity and
+log-likelihood multiple choice ``do not reflect'' instruction-following quality. We adopt their data
+and protocol and add the benchmarks they deliberately set aside.
+
+\textbf{Continued pretraining and SFT.}
+Continued pretraining adapts a model to a new distribution with the pretraining objective
+\citep{gururangan2020dont}. SFT on a few thousand examples can change behaviour sharply while
+leaving knowledge largely intact, the ``superficial alignment'' view \citep{zhou2023lima}. Unified
+training \citep{song2026single} treats all stages, including RL, as weighted maximum likelihood on
+mixtures of static and model-generated data. Our \armC\ arm is a CPT stage on instruction-formatted
+data with the full-sequence loss, which is also what an SFT stage without loss masking computes.
+
+\textbf{Learning trajectories.}
+Checkpoint suites such as Pythia \citep{biderman2023pythia} made it possible to ask when abilities
+appear. Whether abilities emerge abruptly depends on the metric \citep{wei2022emergent,schaeffer2023mirage}.
+The Implicit Curriculum Hypothesis \citep{liu2026implicit} proposes that pretraining follows a
+predictable, compositional order of skill acquisition that is shared across model families and data
+mixtures. We test whether that order survives a change of data \emph{format} with everything else
+fixed.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Data}
+We use the FineInstructions release built on Nemotron-CC. Each row pairs a source document with one
+synthetic instruction and answer, and a Flow-Judge quality score; as in the paper we keep pairs with
+score $\geq 4$ and keep a document iff at least one of its pairs survives. From 12 shards this yields
+2,129,188 documents with 4,643,345 pairs. The \emph{raw} stream concatenates the documents
+(1.72B tokens); the \emph{instruction} stream concatenates their pairs rendered as
+\texttt{Instruction:~\{q\}\textbackslash n\textbackslash nAnswer:~\{a\}} (1.60B tokens). A disjoint
+shard is held out for validation. Both streams are packed into fixed 1,024-token windows and read in a
+seeded shuffle, so every arm sees a reproducible sample of the same document pool.
+
+\subsection{Models and training}
+All arms use the SmolLM2-135M architecture \citep{allal2025smollm2} (134.5M parameters with tied
+embeddings, 30 layers, width 576, GQA with 9 query and 3 KV heads) and tokenizer, trained from random
+initialization in bf16 on one RTX 3090. \armA\ and \armB\ train for 1B tokens (7,629 steps of 131k
+tokens, AdamW, peak LR $1.5\times10^{-3}$, 2\% warmup, cosine decay to 10\%), about 7.2 hours each.
+\armC\ continues from \armA's final checkpoint for 50M tokens of the instruction stream (LR
+$2\times10^{-4}$, 3\% warmup). The loss covers all tokens in every arm.
+
+\textbf{50B-token models.} These models pair \armA and \armB at three
+SmolLM2 sizes (135M, 360M, 1.7B), all from random initialization (seed 42). Their corpus is built from
+1,682 FineInstructions-Nemotron shards: 57.3M source documents, kept only when a pair set in the
+$\pm$10\% length bracket exists. \armA is each document followed by EOS (50.0B tokens);
+\armB is the same documents' selected pairs as ChatML user/assistant turns (48.8B tokens,
+$-2.5\%$), with the loss on every token. Each arm makes one pass over its corpus: 8,192-token packed
+sequences, peak LR $6\times10^{-4}$ with a warmup--stable--decay schedule (2\% warmup, cosine to 10\%
+over the last 20\%), AdamW (0.9, 0.95), weight decay 0.1, global batches of 262k--1.05M tokens, on 8-GPU
+nodes with DeepSpeed ZeRO-2. At 135M this is $\sim$370 tokens per parameter, at 1.7B $\sim$29, both past
+the Chinchilla optimum. These models differ from the 1B-token runs in template, scale, schedule and context length,
+so agreement between the two is a check of robustness. Their checkpoints ($\sim$50 per run) were
+evaluated with lm-evaluation-harness and vLLM in both completion and ChatML format.
+
+\textbf{Trajectory runs.} For \cref{sec:curriculum} we retrained \armA, \armB\ and \armC\ with dense
+snapshots: 40 snapshots from 0 to 1B tokens for \armA\ and \armB\ (12 for \armC), with two seeds at
+135M and one seed of a 481M-parameter variant.
+
+\subsection{Evaluation protocols}
+\label{sec:protocols}
+\textbf{Judged, open-ended} (FineInstructions protocol, \citealp{patel2026fineinstructions}):
+MixEval 2024-08-11 \citep{ni2024mixeval}, Standard (3,995) and Hard (1,000) splits; MT-Bench-101
+\citep{bai2024mtbench101}, 3,615 turns answered one at a time with gold history, scored 1--10 with the
+official worst-turn aggregation; and AlpacaEval 2.0 \citep{dubois2024lc}, 805 instructions, as a
+head-to-head length-controlled (LC) win rate against the other arm. Greedy decoding, at most 512 new
+tokens. Each model is prompted in its training format; models pretrained on raw text get
+\texttt{Instruction:/Answer:}, as in the paper (\S4.3). The paper's MixEval/MT-Bench judge
+(\texttt{gpt-5-mini-2025-08-07}) has been retired, so we judge with \texttt{gpt-5.4-mini-2026-03-17};
+AlpacaEval uses \texttt{gpt-4o-2024-11-20} in place of the retired GPT-4-Turbo.
+
+\textbf{Exact-scored, free.} (i) Log-likelihood multiple choice in the lm-evaluation-harness style
+\citep{gao2023harness}, with the Instruction Pre-Training protocol \citep{cheng2024instruction}:
+0-shot WinoGrande, PIQA, HellaSwag; 5-shot ARC-Easy/Challenge, BoolQ, SIQA, OpenBookQA and MMLU;
+plus 0-shot SciQ, CommonsenseQA and 0-shot versions of the 5-shot tasks
+\citep{sakaguchi2020winogrande,bisk2020piqa,zellers2019hellaswag,clark2018arc,clark2019boolq,sap2019siqa,mihaylov2018obqa,hendrycks2021mmlu,welbl2017sciq,talmor2019csqa}.
+Metric: byte-length-normalized accuracy (plain accuracy for MMLU and WinoGrande), on full test or
+validation splits. (ii) \emph{Generative} multiple choice on 9 of these tasks: options are listed with
+letters and the model must \emph{write} the letter (greedy, 4 tokens), 0- and 5-shot. (iii) BLiMP
+\citep{warstadt2020blimp}: 67k grammatical minimal pairs, correct iff the grammatical sentence has the
+higher log-probability; this needs no prompt and is format-neutral. GSM8K \citep{cobbe2021gsm8k} is
+omitted: every arm is at the $\sim$2\% floor. Each benchmark is run in both prompt formats; headline
+numbers use each model's training format, and differences are paired over items with 95\% bootstrap
+CIs.
+
+\textbf{Trajectories.} The ElementalTask suite of \citet{liu2026implicit}: few-shot string operations,
+morphology, translation, arithmetic, logic, reading and verbal tasks, and their compositions. We drop
+the two tasks whose released data is broken (I1, I2) and two malformed items, leaving 81 tasks in 12
+families.
+
+\section{Judged Open-Ended Benchmarks}
+\label{sec:judged}
+
+\begin{table*}[t]
+  \caption{Open-ended benchmarks with an LLM judge (FineInstructions protocol). MixEval in accuracy \%,
+    MT-Bench-101 on a 1--10 scale, AlpacaEval as the LC win rate of the instruction-format model against
+    the raw model. Brackets: paired 95\% bootstrap CI of the difference. The 135M model was trained two ways: with
+    \armBs\ in the FineInstructions \texttt{Instruction:/Answer:} format, so both models are prompted in the same
+    format (1B tokens), and with \armBs\ in ChatML, so each model is prompted in a different format (raw text with
+    \texttt{Instruction:/Answer:}, \armBs\ with ChatML; 50B tokens). The 135M rows use the
+    \texttt{gpt-5.4-mini} judge; the paper's rows used the retired \texttt{gpt-5-mini}, so compare
+    \emph{gains}, not absolute scores, across rows.}
+  \label{tab:judged}
+  \begin{center}
+    \begin{small}
+      \resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccc}
+        \toprule
+        Study & Model & MixEval Std & MixEval Hard & MT-Bench-101 & AlpacaEval LC \\
+        \midrule
+        \multirow{3}{*}{\shortstack[l]{135M, 1B tok.\\same format}} & \armAs                        & 20.1 & 14.7 & 1.18 & --- \\
+                                              & \armBs                        & 29.7 & 19.1 & 1.40 & 59.1\% vs.\ \armAs \\
+                                              & \armC\ (\armAs + 50M tok.)    & 31.4 & 19.0 & 1.36 & \armBs\ wins 55.8\% \\
+        \cmidrule(l){2-6}
+                                              & \armBs\ $-$ \armAs             & $+9.6$ [$+8.2,+11.1$] & $+4.4$ [$+1.4,+7.1$] & $+0.23$ [$+0.16,+0.29$] & \\
+                                              & \armBs\ $-$ \armC             & $-1.7$ [$-3.2,-0.1$] & $+0.1$ [$-2.6,+2.9$] & $+0.04$ [$-0.03,+0.11$] & \\
+        \midrule
+        \multirow{3}{*}{\shortstack[l]{135M, 50B tok.\\different formats}}   & \armAs                  & 25.5 & 16.7 & 1.60 & --- \\
+                                              & \armBs\ (ChatML)   & 36.7 & 25.7 & 1.86 & 54.1\% vs.\ \armAs \\
+                                              & difference                   & $+11.2$ [$+9.4,+12.9$] & $+9.0$ [$+6.0,+11.9$] & $+0.26$ [$+0.18,+0.34$] & \\
+        \midrule
+        FI paper, 1.8B, 300B tok.               & Nemotron-CC $\rightarrow$ FI & 24.0 $\rightarrow$ 33.0 & 17.1 $\rightarrow$ 21.8 & 3.5 $\rightarrow$ 3.9 & 63.6\% \\
+        FI paper, 1.8B, 23B tok.                & IPT corpus $\rightarrow$ FI  & 17.8 $\rightarrow$ 31.7 & 14.0 $\rightarrow$ 19.2 & 1.9 $\rightarrow$ 2.8 & 73.6\% \\
+        \bottomrule
+      \end{tabular}}
+    \end{small}
+  \end{center}
+  \vskip -0.1in
+\end{table*}
+
+\Cref{tab:judged} reproduces the FineInstructions claim at 135M at both token budgets. Instruction-format
+pretraining improves MixEval Standard by $+9.6$ points (1B tokens) and $+11.2$ (50B tokens), close
+to the paper's $+9.0$ and $+13.9$ for 1.8B-parameter models trained on 300B and 23B tokens. MT-Bench-101 and
+AlpacaEval move in the same direction. The 50B-token model's absolute scores are higher, consistent with its
+$\sim$50$\times$ larger token budget, but the gains agree.
+
+\textbf{CPT recovers most of the gain.} \armC\ spends 50M tokens (5\% of the budget) on the
+instruction stream after raw pretraining. It matches \armB\ on MixEval Hard and MT-Bench-101 and edges
+it on MixEval Standard ($31.4$ vs.\ $29.7$); only AlpacaEval prefers \armB\ (55.8\% LC). On these
+benchmarks, where the instruction data enters matters much less than whether it enters at all.
+
+\textbf{What the judge rewards.} The gains track answer behaviour. The raw-text models almost never stop:
+\armA\ emits end-of-sequence on 0\% of MixEval prompts and fills all 512 tokens, often repeating the
+question or a list; \armB\ stops on 20\%, \armC\ on 7\%, and the 50B-token \armB on 33\%.
+On MixEval's multiple-choice half, \armA\ picks option A on 78\% of items (\armB: 49\%). Free-form
+answers, where a correct short answer must be produced and ended, show the largest relative gain
+(50B tokens: 14.1\% $\rightarrow$ 24.7\%).
+
+\subsection{Protocol sensitivity}
+\label{sec:protocol}
+Two choices that are easy to get wrong change the measured effect by up to $3\times$.
+
+\textbf{The judge.} Under the paper's original judge, \texttt{gpt-5-mini}, our \armB$-$\armA\
+difference on MixEval Standard was only $+3.0$ [$+1.5,+4.6$] and MT-Bench-101 $+0.12$. Re-judging the
+\emph{same generations} with \texttt{gpt-5.4-mini} gives $+9.6$ and $+0.23$. Absolute scores also
+shift (\armA: 23.4 $\rightarrow$ 20.1). Judged scores are only comparable under one judge.
+
+\textbf{The raw model's template.} The paper prompts raw-text models with
+\texttt{Instruction:/Answer:}. Prompting the 50B-token \armA model in the instruction model's
+ChatML template instead, a format it never saw, lowers its scores and inflates the gap: MixEval Standard
+$+12.8$ instead of $+11.2$, MT-Bench-101 $+0.65$ instead of $+0.26$, and AlpacaEval LC 64.1\% instead
+of 54.1\%. Every number in \cref{tab:judged} uses the paper's protocol.
+
+\section{Exact-Scored Benchmarks}
+\label{sec:exact}
+
+\begin{table}[t]
+  \caption{Exact-scored benchmarks (accuracy \%, full splits). Each model in its training format.
+    Bold: \armB$-$\armA\ CI excludes 0. ``gen.'' = the model must write the option letter. BoolQ: always
+    answering ``yes'' scores 62.2\%, and no arm exceeds it.}
+  \label{tab:exact}
+  \begin{center}
+    \begin{small}
+      \setlength{\tabcolsep}{4pt}
+      \resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccr}
+        \toprule
+        Benchmark (shots) & \armAs & \armBs & \armC & \armBs$-$\armAs \\
+        \midrule
+        WinoGrande (0)     & 50.6 & 49.8 & 50.4 & $-0.8$ \\
+        PIQA (0)           & 60.9 & 60.5 & 61.0 & $-0.4$ \\
+        HellaSwag (0)      & 29.4 & 28.8 & 28.8 & $-0.5$ \\
+        ARC-Easy (5)       & 46.4 & 41.2 & 43.2 & \sig{$-5.2$} \\
+        ARC-Challenge (5)  & 23.8 & 22.2 & 24.0 & $-1.6$ \\
+        BoolQ (5)          & 48.1 & 59.5 & 60.5 & \sig{$+11.4$} \\
+        SIQA (5)           & 41.2 & 40.1 & 40.5 & $-1.1$ \\
+        OpenBookQA (5)     & 26.6 & 24.8 & 24.6 & $-1.8$ \\
+        MMLU (5)           & 25.1 & 25.4 & 23.5 & $+0.2$ \\
+        SciQ (0)           & 62.0 & 62.3 & 59.8 & $+0.3$ \\
+        CommonsenseQA (0)  & 29.6 & 27.4 & 28.8 & \sig{$-2.1$} \\
+        BLiMP              & 78.9 & 75.7 & 79.3 & \sig{$-3.2$} \\
+        \midrule
+        IPT suite mean (9) & 39.1 & 39.2 & 39.6 & $+0.0$ \\
+        gen.\ MC, 0-shot (9) & 22.6 & 2.0 & 1.6 & \sig{$-20.7$} \\
+        gen.\ MC, 5-shot (9) & 30.3 & 31.2 & 18.1 & $+1.0$ \\
+        \bottomrule
+      \end{tabular}}
+    \end{small}
+  \end{center}
+  \vskip -0.1in
+\end{table}
+
+\begin{figure}[t]
+  \begin{center}
+    \centerline{\includegraphics[width=\columnwidth]{figs/fig_exp04_forest.pdf}}
+    \caption{\armB$-$\armA\ on exact-scored benchmarks with 95\% paired bootstrap CIs; filled markers
+      exclude zero. Above the rule: log-likelihood scoring and BLiMP. Below: generative 5-shot multiple
+      choice.}
+    \label{fig:forest}
+  \end{center}
+  \vskip -0.3in
+\end{figure}
+
+\Cref{tab:exact} and \cref{fig:forest} report the benchmarks FineInstructions set aside. On the
+Instruction Pre-Training suite the three arms are indistinguishable (39.1, 39.2, 39.6). Across all 35
+rows (\cref{app:exact}), \armB\ is significantly better on 3, significantly worse on 13, and within
+noise on 19. The exceptions are specific and consistent with earlier zero-shot runs on 500-item
+subsets (\cref{app:early}):
+
+\begin{itemize}
+  \item \textbf{BoolQ favours the instruction format only through a ``yes'' bias} ($+11.4$ at 5-shot,
+        $+2.1$ at 0-shot, $+4.9$ generative). 62.2\% of BoolQ validation answers are ``yes''. Zero-shot,
+        \armB\ and \armC\ answer ``yes'' to every question and so score exactly 62.2\%; with five
+        examples \armB\ still answers ``yes'' to 84--86\% of questions, while \armA\ switches to mostly
+        ``no'' (39\% ``yes'') and drops to 48.1\%. No arm beats the always-``yes'' baseline, so the gap
+        reflects answer priors, not reading comprehension.
+  \item \textbf{Raw text is better on ARC-Easy} ($-5.2$, $-4.4$ at 0-shot), \textbf{CommonsenseQA}
+        ($-2.1$) and \textbf{grammar}: BLiMP $-3.2$ [$-3.5,-2.9$], with the largest gap in semantics
+        (72.9 vs.\ 62.3) and morphology (92.0 vs.\ 87.7).
+  \item \textbf{MMLU is at chance} for every arm (23.5--25.4), as expected at 135M.
+\end{itemize}
+
+\textbf{Same prompt, same result.} Giving both models the \emph{same} prompt template changes none of
+these conclusions: with plain prompts \armB$-$\armA\ is $-3.7$ on ARC-Easy and $+12.0$ on BoolQ (the same ``yes''
+bias); with the instruction template, $-4.3$ and $+13.5$. The log-likelihood comparison is therefore a statement
+about the models, not about which one is asked in its own format.
+
+\textbf{Generative multiple choice exposes format, not knowledge.} When the model must write the option
+letter zero-shot, \armB\ scores 2.0\% because it answers in prose: it produces a valid letter on 9\% of
+items, against 76\% for \armA. Given the same plain prompt as \armA, \armB\ ties it on ARC, OpenBookQA and
+CommonsenseQA; given five examples, the gap disappears ($+1.0$). \armC\ is the most format-bound arm: its
+short CPT stage made it produce letters on as few as 10--20\% of items even with five examples (BoolQ,
+SciQ), so its 5-shot generative score falls to 18.1\% while its log-likelihood accuracy is unchanged.
+Neither arm is meaningfully above chance on generative multiple choice at this scale.
+
+\textbf{Held-out perplexity} gives the same picture from the loss side: each arm is best on its own
+distribution (raw validation PPL: \armA\ 15.8, \armB\ 17.9, \armC\ 16.3; instruction validation:
+15.0, 9.9, 10.4). \armC\ keeps most of \armA's raw-text perplexity while reaching \armB's
+instruction-format perplexity.
+
+\section{Scaling Up: 360M and 1.7B on 50B Tokens}
+\label{sec:scale}
+
+\begin{table*}[t]
+  \caption{360M and 1.7B models (50B tokens), final checkpoints (greedy). Core-7: mean of HellaSwag, ARC-E/C, PIQA, WinoGrande,
+    OpenBookQA, SciQ (log-likelihood; chance $\approx$32\%). Toy ICL: seven synthetic in-context tasks with
+    four demonstrations, strict first-line match. String ops: 26
+    string-transformation in-context families (not the Implicit Curriculum suite).
+    Instruction suite: 30 short prompts with keyword checks. Single seed, no CIs.}
+  \label{tab:scale}
+  \begin{center}
+    \begin{small}
+      \resizebox{\textwidth}{!}{%
+      \begin{tabular}{llcccccccc}
+        \toprule
+        & & \multicolumn{4}{c}{plain-text (completion) format} & \multicolumn{2}{c}{chat (ChatML) format} & & \\
+        \cmidrule(lr){3-6}\cmidrule(lr){7-8}
+        Size & Arm & Core-7 & LAMBADA & Toy ICL & String ops & Instr.\ suite & IFEval & MMLU & GSM8K \\
+        \midrule
+        \multirow{2}{*}{360M} & \armAs      & 57.0 & 37 & 36.2 & 26.4 & 53.3 & 17.7 & 23.9 & 1.3 \\
+                              & \armBs & 32.4 & 0  & 1.1  & 0.0  & 43.3 & 9.4  & 23.1 & 0.1 \\
+        \midrule
+        \multirow{2}{*}{1.7B} & \armAs      & 63.8 & 45 & 38.6 & 44.8 & 23.3 & 27.4 & 25.4 & 2.4 \\
+                              & \armBs & 36.8 & 2  & 20.6 & 0.6  & 60.0 & 8.7  & 23.0 & 2.0 \\
+        \bottomrule
+      \end{tabular}}
+    \end{small}
+  \end{center}
+  \vskip -0.1in
+\end{table*}
+
+The 1B-token 135M runs above are under-trained. The 50B-token models (\cref{sec:setup}) include raw and ChatML
+instruction-format models at 360M and 1.7B, trained for one pass over $\sim$50B tokens, past the
+compute-optimal budget, with $\sim$50 checkpoints evaluated per run (\cref{tab:scale}).
+
+\textbf{Raw text leads plain-text likelihood benchmarks at scale.} On the core-7 log-likelihood
+average, \armA leads by 24.6 points at 360M (57.0 vs.\ 32.4) and 27.0 points at 1.7B (63.8 vs.\
+36.8); at 360M \armB ends near the $\approx$32\% chance level. LAMBADA, which requires
+predicting the last word of a passage \citep{paperno2016lambada}, collapses for the instruction format
+(37 vs.\ 0 and 45 vs.\ 2). MMLU (23--25\%) and GSM8K ($\leq$2.4\%) stay at the floor for every model.
+
+\textbf{These benchmarks favour the raw format.} Log-likelihood multiple choice and LAMBADA score how
+probable a model finds a plain-text continuation, which is exactly what \armA\ was trained to model and
+what \armB, trained only on ChatML turns, never saw. They cannot be run in ChatML, so the 25--27 point
+gap mixes two things: what each model knows and how well it models text in the raw format. In the 1B-token
+135M runs we could separate them, giving both models the same prompt in each format, and the bias was
+small: the log-likelihood mean is unchanged and per-benchmark gaps move by at most 2.5 points
+(\cref{sec:exact}). That check used the \texttt{Instruction:/Answer:} template, a much milder departure
+from plain text than ChatML. At 360M and 1.7B we could not run it. At 1.7B, \armB's core-7 score
+of 36.8\% sits next to 60\% on chat prompts, which suggests that format accounts for much of the gap;
+at 360M, however, \armA\ also leads on the chat-format instruction suite (53\% vs.\ 43\%). Whether
+\armB\ knows less, or only no longer models plain text, remains open.
+
+\textbf{Instruction-format models peak, then decline.} \armB's core-7 score peaks early,
+at 43.0\% after 6\% of training at 360M and at 47.8\% at 1.7B, and then falls for the rest of the run
+while \armA keeps improving. The pattern appears at both sizes. Our working hypothesis is that
+training only on ChatML turns drifts the model's next-token distribution away from plain text, which is
+what these benchmarks score; an optimization cause (learning rate, schedule) has not been ruled out.
+
+\textbf{Plain-text in-context learning fades in the instruction format.} On seven synthetic in-context
+tasks in completion format, \armA\ leads at both sizes (360M: 36.2 vs.\ 1.1\%; 1.7B: 38.6 vs.\
+20.6\%). \armA\ learns these tasks early (1.7B final: copy 100\%, first item 94\%), while \armB's
+completion-format ability decays after first appearing. In ChatML, strict scoring gives 0\% for both
+models, so we cannot tell whether \armB\ can still do these tasks in its own format. On our
+string-transformation tasks in completion format, \armB is at 0.0--0.6\%, the same failure we
+see on the Implicit Curriculum suite (\cref{sec:curriculum}).
+
+\textbf{The 1.7B instruction model answers chat prompts.} On a 30-prompt instruction suite in ChatML,
+\armB scores 60\% at 1.7B against \armA's 23\%: \armA repeats the question in
+80\% of answers, \armB in 10\%. At 360M the order reverses (\armA\ 53\%, \armB\ 43\%), and the
+suite's keyword check can credit \armA's repetitive answers, so we treat it as indicative only. IFEval's strict checker favours \armA (27.4 vs.\ 8.7\%
+in ChatML), but it rewards trivially compliant text and penalizes continuing output, and our reading of
+the generations disagrees with it; we treat it as unreliable here, which motivates judged evaluation.
+
+\textbf{Caveats.} One seed per arm and no confidence intervals: differences of 1--3 points are not
+interpretable, but the 25--45 point gaps are, as differences in fit to the raw format. Step counts differ between arms (360M \armB
+used a 1.05M-token batch on two nodes: 46,735 steps against \armA's 95,835), so trajectories are
+compared at equal fractions of training.
+
+\section{The Implicit Curriculum Task Suite}
+\label{sec:curriculum}
+
+The Implicit Curriculum Hypothesis \citep{liu2026implicit} holds that pretraining acquires skills in a
+predictable order (H2) and that composite skills appear after their prerequisites (H1). Its task suite
+of short, few-shot elemental skills (string operations, morphology, translation, arithmetic, logic,
+reading and verbal tasks, and their compositions) also measures \emph{how well} each arm ends up
+performing them. We ask three questions: which format learns these skills better, which learns them
+sooner, and whether the order of acquisition survives a change of format.
+
+\begin{table*}[t]
+  \caption{Implicit Curriculum task suite, final checkpoint (1B tokens), 81 tasks. Target log-prob is the
+    mean log-probability per token of the gold answer (higher is better); EM is exact match. ``Tasks'' counts
+    tasks where \armA\ / \armB\ scores higher on target log-prob (two-sided sign test over tasks: $p<10^{-7}$ and $p<10^{-5}$ for the 135M seeds with the same prompt). ``same'': the paper's prompt for both; ``own'': each model in its training format.}
+  \label{tab:ich}
+  \begin{center}
+    \begin{small}
+            \setlength{\tabcolsep}{4pt}
+      \begin{tabular}{llccccc}
+        \toprule
+        Prompt & Run & \multicolumn{2}{c}{log-prob} & \multicolumn{2}{c}{EM \%} & Tasks \\
+               &     & \armAs & \armBs & \armAs & \armBs & \armAs\,/\,\armBs \\
+        \midrule
+        \multirow{3}{*}{same} & 135M s0 & $-4.71$ & $-4.98$ & 5.2 & 3.9 & \sig{65 / 16} \\
+                                         & 135M s1 & $-4.71$ & $-4.88$ & 6.0 & 4.4 & \sig{61 / 20} \\
+                                         & 481M s0 & $-4.90$ & $-5.14$ & 3.0 & 3.0 & \sig{68 / 13} \\
+        \midrule
+        \multirow{2}{*}{own}     & 135M s0 & $-4.71$ & $-7.44$ & 5.2 & 0.0 & \sig{81 / 0} \\
+                                         & 135M s1 & $-4.71$ & $-7.54$ & 6.0 & 0.5 & \sig{79 / 2} \\
+        \bottomrule
+      \end{tabular}
+    \end{small}
+  \end{center}
+  \vskip -0.1in
+\end{table*}
+
+\textbf{Raw text learns these skills better.} \Cref{tab:ich} compares the arms at the end of training.
+Given the paper's prompt, \armA\ assigns higher probability to the correct answer on 65 and 61 of 81
+tasks in the two 135M seeds and on 68 of 81 at 481M; its exact match is about 30\% higher in relative terms
+(5.2 vs.\ 3.9\%, 6.0 vs.\ 4.4\%), though both are near the floor because a 135M model solves few of
+these tasks outright. Prompted in its own training format, \armB\ falls much further behind: it loses
+on 79--81 of 81 tasks and its exact match drops to 0.0--0.5\%, because it answers a one-token probe with
+a sentence (see the format-drift paragraph below). This is the clearest knowledge-type difference between
+the formats at 135M; the log-probability result holds across seeds and widths, while exact match ties at
+481M (3.0 vs.\ 3.0\%).
+
+\textbf{Measuring emergence.} At 135M and 1B tokens, exact match on the elemental suite is 3--6\% and
+the paper's 50\%-exact-match criterion fires for only 2--3 tasks per run. We therefore use target
+log-probability: per task, smooth the mean target log-prob per token over snapshots ($\sigma=1$, as in
+the paper) and record the first crossing of a level shared by all runs (halfway from the shared random
+initialization to the best final value). Order is compared with Spearman's $\rho$; the noise floor is
+the correlation between two seeds of the same arm.
+
+\begin{figure*}[t]
+  \begin{center}
+    \centerline{\includegraphics[width=\textwidth]{figs/fig_curriculum.pdf}}
+    \caption{Learning trajectories, 135M, 81 elemental tasks. (a) Rank correlation of task emergence
+      order within a format (seed 0 vs.\ seed 1) and across formats (\armA\ vs.\ \armB). With the same
+      prompt for both models, the cross-format correlation is at the seed noise floor; prompting each
+      model in its own training format lowers it. (b) Area under the target log-prob curve (over log
+      tokens), \armA$-$\armB, per family and seed, same prompt: \armA\ is ahead in 11 of 12 families in
+      both seeds; verbal comprehension is the exception.}
+    \label{fig:curriculum}
+  \end{center}
+  \vskip -0.25in
+\end{figure*}
+
+\textbf{The order is conserved (H2).} With the same plain prompt for both models, the cross-format
+order correlation is $\rho=0.928$ against a within-format (seed-to-seed) $\rho=0.940$, a gap of $0.012$
+[$-0.002, 0.029$] (\cref{fig:curriculum}a). Raw text and its instruction rewrite teach skills in the
+same order, as far as seed noise allows us to tell. The order also transfers across width: in the
+481M run, \armA\ and \armB\ correlate at $\rho=0.96$, and each arm's 135M and 481M orders correlate at
+$\rho=0.97$ (\armA) and $0.87$ (\armB).
+
+\textbf{Raw text learns sooner.} \armB\ reaches each task's level later than \armA\ on 60\% (seed 0) and
+43\% (seed 1) of tasks and earlier on only 2.5\% and 7.5\%. The median lag is $1.25\times$ and
+$1.0\times$ the tokens (means $1.31\times$ and $1.11\times$). No task is learned earlier by \armB\ in
+both seeds. The threshold-free view agrees (\cref{fig:curriculum}b): \armA\ is ahead in 11 of 12
+families in both seeds, most in arithmetic (AUC gap $0.38/0.35$), world knowledge and reading
+comprehension; \armB\ is ahead only in verbal comprehension ($-0.05/-0.04$). A natural explanation is
+budget: \armB\ spends part of every sequence on template and long-form answer tokens.
+
+\textbf{Prompt format confounds the comparison.} Prompting each model in its own training format drops
+the cross-format correlation to $0.736$ against a within-format $0.972$ (gap $0.236$ [$0.114,0.388$])
+and inflates the lag (mean $2.4\times$ and $1.8\times$). The cause is format drift: in the instruction
+template \armB\ answers short-answer probes with long sentences, so its target log-prob per token peaks
+at 700--800M tokens and then falls (with both models in the instruction template, seed 0, over the 80 tasks
+every run learns: \armA\ $-6.24$ vs.\ \armB\ $-7.34$ nats/token at 1B), and CPT
+(\armA$\rightarrow$\armC) lowers it by about 2 nats/token in every family. Trajectory studies that
+compare formats must fix the probe format; the same-prompt comparison is the fair one.
+
+\textbf{Composites before prerequisites (H1).} Under the log-prob definition, a composite emerges
+before one of its prerequisites in 44.1\% of 376 composite--prerequisite pairs, against 42.9\% expected
+by chance. At this scale we find no evidence that simpler skills precede their compositions. Under the
+paper's exact-match criterion, the first tasks to ``emerge'' are four composites whose answer is nearly
+constant (always ``g'' or ``s''), which is why we report the log-prob version.
+
+\textbf{Scale.} At 1B tokens ($\sim$2 per parameter) the 481M model is no better than the 135M one (raw
+validation CE 2.670 vs.\ 2.678), so it is a second-width replication, not a scale axis.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\begin{table*}[t]
+  \caption{Published claims against our measurements. FI: FineInstructions \citep{patel2026fineinstructions},
+    1.8B; ICH: Implicit Curriculum Hypothesis \citep{liu2026implicit}, public checkpoints of 410M--13B.
+    The 135M column gives the 1B-token / 50B-token result where both exist.}
+  \label{tab:agree}
+  \begin{center}
+    \begin{small}
+            \begin{tabular}{llll}
+        \toprule
+        Claim & Paper & 135M & Agree? \\
+        \midrule
+        FI $>$ raw, MixEval Std   & $+9.0$ & $+9.6$ / $+11.2$ & yes \\
+        FI $>$ raw, MT-Bench-101  & $+0.4$ & $+0.23$ / $+0.26$ & yes \\
+        FI preferred, AlpacaEval  & 63.6\% & 59.1\% / 54.1\% & yes \\
+        FI $\geq$ raw, standard benchmarks & (not reported) & tie at 135M; $-25$ to $-27$ at 360M--1.7B (plain text) & not tested by FI \\
+        ICH: same order (H2)      & $\rho=0.81$, 45 pairs & $\rho=0.93$ across formats & yes \\
+        ICH: parts first (H1)     & 54/76 composites & 44\% violate (chance 43\%) & not at 135M \\
+        \bottomrule
+      \end{tabular}
+    \end{small}
+  \end{center}
+  \vskip -0.1in
+\end{table*}
+
+\textbf{So, is there a difference?} Yes, and its direction depends on what is measured
+(\cref{tab:agree}). \emph{Answer behaviour} favours the instruction format: those models stop, answer
+the question asked and avoid repetition, which is what judged open-ended benchmarks reward. Raw text wins
+on likelihood-scored skill probes: on the Implicit Curriculum suite it ends ahead on three quarters or more
+of the tasks in every run, in either prompt format, and gets there 1.1--1.3$\times$ sooner; on standard
+benchmarks it ties at 135M and 1B tokens but leads by 25--27 points at 360M--1.7B. Both rest on
+log-probabilities of short plain-text answers, which favour the model trained on plain text; a matched-prompt
+control shows this bias is small at 135M and it is untested at larger scale, so the evidence that SFT
+Pretraining learns \emph{less} is strongest at 135M. What does \emph{not} differ is the curriculum: both
+formats acquire skills in the same order, as closely as two seeds of one format do.
+
+\begin{table}[t]
+  \caption{Where SFT Pretraining beats Raw-Text Pretraining at 135M. Differences are SFT PT $-$ Raw-Text PT
+    (95\% paired bootstrap CI where available). Pairs of values: 1B-token / 50B-token 135M models. BoolQ is
+    omitted: its gain is a bias toward ``yes'' (\cref{sec:exact}).}
+  \label{tab:sftwins}
+  \begin{center}
+    \begin{small}
+      \setlength{\tabcolsep}{3pt}
+      \resizebox{\columnwidth}{!}{%
+      \begin{tabular}{lr}
+        \toprule
+        Benchmark & SFT PT $-$ Raw-Text PT \\
+        \midrule
+        \multicolumn{2}{l}{\emph{Judged, open-ended (1B / 50B tok.)}} \\
+        MixEval Standard        & $+9.6$ / $+11.2$ \\
+        MixEval Hard            & $+4.4$ / $+9.0$ \\
+        MT-Bench-101 (1--10)    & $+0.23$ / $+0.26$ \\
+        \quad content rephrasing (CR) & 1.08 $\rightarrow$ 1.84 \\
+        \quad format rephrasing (FR)  & 1.20 $\rightarrow$ 2.37 \\
+        AlpacaEval LC win rate  & 59.1\% / 54.1\% \\
+        \midrule
+        \multicolumn{2}{l}{\emph{Exact-scored (1B tok.)}} \\
+        SIQA, gen.\ 5-shot, same instr.\ prompt & $+5.8$ [$+3.5,+8.3$] \\
+        LAMBADA (trajectory runs, 2 seeds) & $+1$ to $+2$ \\
+        \midrule
+        \multicolumn{2}{l}{\emph{Implicit Curriculum suite (1B tok., 2 seeds)}} \\
+        Verbal comprehension (AUC) & $+0.05$ / $+0.04$ \\
+        Tasks won at the end, same prompt & 16 / 20 of 81 \\
+        \midrule
+        \multicolumn{2}{l}{\emph{Behaviour (1B / 50B tok.)}} \\
+        Stops by itself (EOS), MixEval & 20\% vs.\ 0\% / 33\% vs.\ 0.2\% \\
+        Instruction-format val.\ perplexity & 9.9 vs.\ 15.0 \\
+        Instruction suite, ChatML (1.7B, 50B tok.) & 60\% vs.\ 23\% \\
+        \bottomrule
+      \end{tabular}}
+    \end{small}
+  \end{center}
+  \vskip -0.1in
+\end{table}
+
+\textbf{Where SFT Pretraining wins at 135M.} \Cref{tab:sftwins} lists every result in which SFT
+Pretraining beats Raw-Text Pretraining. The judged open-ended wins are large and hold at both token
+budgets; on MT-Bench-101 they concentrate in rephrasing tasks. Among exact-scored benchmarks there is no
+comparable win: BoolQ ($+11.4$) comes from a bias toward answering ``yes'' that no arm overcomes
+(\cref{sec:exact}), and what remains is small (SIQA with the instruction prompt for both, $+5.8$; LAMBADA,
+$+1$ to $+2$; verbal comprehension; 16--20 of 81 curriculum tasks). The common thread is an \emph{answer in
+the expected form}; where a benchmark rewards a learned skill or plain-text knowledge, Raw-Text Pretraining
+wins or ties.
+
+\textbf{Stage matters: add instruction data late, not instead.} \armC\ obtains most of \armB's judged
+gains from 50M tokens (5\%) of instruction data while keeping \armA's raw-text perplexity and grammar,
+whereas the 50B-token models show what is lost when instruction data replaces raw text for a whole run.
+One caveat: a short CPT stage also overfits answer style, as \armC's collapse on letter-format answers
+shows.
+
+\textbf{Benchmarks choose the winner.} Judged benchmarks alone, as reported by FineInstructions, show a
+clear win for the instruction format; log-likelihood benchmarks at 135M, a tie; the curriculum suite or
+larger models, a clear loss. We recommend reporting each kind, with prompts matched to each model's
+training format and, separately, held fixed across models.
+
+\textbf{Limitations.} The controlled 135M runs are under-trained (1B tokens, $\sim$7 tokens per
+parameter; \citealp{hoffmann2022chinchilla}) and their curriculum exact match is near the floor, so the skill
+comparison rests on answer log-probability. The 135M benchmark arms and the 360M and 1.7B models have one
+seed each, without CIs for the latter, whose instruction-format decline may be an optimization effect.
+Judged results depend on proprietary judges that change over time (\cref{sec:protocol}). The 1B- and
+50B-token runs differ in several factors at once, so they test the robustness of a direction, not any
+single factor. The training data is synthetic, and a sampled audit found answers that contradict their
+source.
+
+\textbf{Future work.} (i) A format-neutral knowledge test at 360M and 1.7B: generative multiple choice in
+ChatML, with no likelihood scoring; if the 25--27 point deficit shrinks there, the gap is format.
+(ii) Rerun those instruction arms with a lower learning rate and answer-only loss to separate optimization
+from format. (iii) A Chinchilla-scale (2.69B-token) rerun of the 135M study, which we prepared but did not
+complete, adding Instruction Pre-Training-style documents \citep{cheng2024instruction} and a unified data
+mixture \citep{song2026single}, each post-trained with SFT and reward-weighted RL. (iv) The curriculum
+study at a scale where exact match, and so H1, is measurable.
+
+\section{Conclusion}
+\label{sec:conclusion}
+Holding the documents fixed and varying only format and stage, we find that instruction-format
+pretraining makes models better at \emph{answering}, with judged gains that match the FineInstructions
+paper, while raw-text pretraining is better on likelihood-scored probes: it ends ahead on the Implicit
+Curriculum suite, learns its skills sooner, and at 360M--1.7B leads plain-text benchmarks by 25 points or
+more, a gap that reflects fit to the raw format at least as much as knowledge. Skills are learned in the
+same order in both formats, and a short CPT stage recovers most of the answering benefit while keeping raw
+pretraining's skills. Whether there is ``a difference'' depends on whether a benchmark measures knowledge
+or behaviour; evaluations should say which.
+
+\section*{Accessibility}
+Figures use a colour palette validated for colour-vision deficiency, encode significance by marker fill
+as well as colour, and the values behind each figure are given in tables or in the released result files.
+
+\section*{Software and Data}
+Code for data preparation, training, all evaluations and the analyses, and the per-item results, are available at
+\url{https://github.com/amanichopra/instruction-pretraining}. All training data (FineInstructions, Nemotron-CC) and benchmarks are
+public.
+
+\section*{AI Use Statement}
+The authors used an AI coding assistant (Claude, Anthropic) to help write and debug the training,
+evaluation and analysis code, run experiments, summarize results, and draft and edit this paper. All
+experiments, numbers and claims were checked by the authors, who take full responsibility for the
+content. LLM judges (OpenAI \texttt{gpt-5.4-mini}, \texttt{gpt-4o}) were used as evaluation instruments,
+as described in \cref{sec:protocols}.
+
+\section*{Impact Statement}
+This paper presents work whose goal is to advance the field of Machine Learning. There are many
+potential societal consequences of our work, none which we feel must be specifically highlighted here.
+
+\bibliography{references}
+\bibliographystyle{icml2027}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newpage
+\appendix
+\onecolumn
+
+\section{All Exact-Scored Results}
+\label{app:exact}
+
+\begin{table}[h]
+  \caption{All 35 exact-scored rows, each model in its training format (\armA\ plain
+    \texttt{Question: \ldots\ Answer:}; \armB\ and \armC\ \texttt{Instruction: \ldots\ Answer:}).
+    ``Same prompt'' columns give \armB$-$\armA\ with both models in the plain or the instruction template.
+    Accuracy \%, 95\% paired bootstrap CIs; bold: CI excludes 0. For BoolQ, ``chance'' is the
+    always-``yes'' rate (62.2\%).}
+  \label{tab:all}
+  \begin{center}
+    \begin{small}
+      \resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccc}
+        \toprule
+        & Benchmark & Shots & Chance & \armAs & \armBs & \armC & \armBs$-$\armAs\ [CI] & \armBs$-$\armAs, same prompt (plain / instr.) \\
+        \midrule
+        \multirow{16}{*}{\rotatebox{90}{log-likelihood}}
+        & WinoGrande    & 0 & 50   & 50.6 & 49.8 & 50.4 & $-0.8$ [$-3.9,+2.4$] & --- \\
+        & PIQA          & 0 & 50   & 60.9 & 60.5 & 61.0 & $-0.4$ [$-2.0,+1.1$] & $-0.3$ / $-0.5$ \\
+        & HellaSwag     & 0 & 25   & 29.4 & 28.8 & 28.8 & $-0.5$ [$-1.2,+0.1$] & $-0.2$ / $-0.3$ \\
+        & ARC-Easy      & 5 & 25   & 46.4 & 41.2 & 43.2 & \sig{$-5.2$ [$-6.9,-3.5$]} & $-3.7$ / $-4.3$ \\
+        & ARC-Challenge & 5 & 25   & 23.8 & 22.2 & 24.0 & $-1.6$ [$-3.5,+0.3$] & $-1.5$ / $-1.9$ \\
+        & BoolQ         & 5 & 62.2   & 48.1 & 59.5 & 60.5 & \sig{$+11.4$ [$+9.0,+13.8$]} & $+12.0$ / $+13.5$ \\
+        & SIQA          & 5 & 33.3 & 41.2 & 40.1 & 40.5 & $-1.1$ [$-2.7,+0.7$] & $-1.1$ / $-0.7$ \\
+        & OpenBookQA    & 5 & 25   & 26.6 & 24.8 & 24.6 & $-1.8$ [$-4.8,+1.2$] & $-2.0$ / $-0.2$ \\
+        & MMLU          & 5 & 25   & 25.1 & 25.4 & 23.5 & $+0.2$ [$-0.7,+1.2$] & $+0.5$ / $-0.1$ \\
+        & SciQ          & 0 & 25   & 62.0 & 62.3 & 59.8 & $+0.3$ [$-2.2,+2.7$] & $+1.0$ / $-0.7$ \\
+        & CommonsenseQA & 0 & 20   & 29.6 & 27.4 & 28.8 & \sig{$-2.1$ [$-3.9,-0.3$]} & $-1.9$ / $-2.1$ \\
+        & ARC-Easy      & 0 & 25   & 43.4 & 39.0 & 39.9 & \sig{$-4.4$ [$-6.0,-2.9$]} & $-1.9$ / $-4.0$ \\
+        & ARC-Challenge & 0 & 25   & 23.8 & 23.6 & 24.5 & $-0.2$ [$-2.1,+1.8$] & $-0.6$ / $+0.1$ \\
+        & BoolQ         & 0 & 62.2   & 60.1 & 62.2 & 62.2 & \sig{$+2.1$ [$+1.2,+3.1$]} & $+2.1$ / $+0.6$ \\
+        & SIQA          & 0 & 33.3 & 40.8 & 40.2 & 41.7 & $-0.6$ [$-2.2,+1.0$] & $-0.5$ / $-1.0$ \\
+        & OpenBookQA    & 0 & 25   & 29.8 & 31.6 & 30.4 & $+1.8$ [$-1.2,+5.0$] & $-0.2$ / $+2.0$ \\
+        \midrule
+        \multirow{18}{*}{\rotatebox{90}{generative (write the letter)}}
+        & ARC-Easy      & 0 & 25   & 22.4 & 2.3 & 1.6 & \sig{$-20.1$ [$-21.6,-18.4$]} & $-0.1$ / $-20.8$ \\
+        & ARC-Challenge & 0 & 25   & 21.2 & 2.7 & 1.6 & \sig{$-18.4$ [$-21.0,-16.3$]} & $-0.1$ / $-20.6$ \\
+        & OpenBookQA    & 0 & 25   & 22.2 & 3.0 & 2.0 & \sig{$-19.2$ [$-22.8,-15.8$]} & $+1.4$ / $-17.8$ \\
+        & SciQ          & 0 & 25   & 15.7 & 3.9 & 1.3 & \sig{$-11.8$ [$-14.2,-9.3$]} & $+3.5$ / $-5.5$ \\
+        & BoolQ         & 0 & 62.2   & 15.8 & 0.5 & 4.0 & \sig{$-15.4$ [$-16.6,-14.1$]} & $-14.6$ / $-2.4$ \\
+        & PIQA          & 0 & 50   & 44.6 & 0.3 & 0.7 & \sig{$-44.2$ [$-46.5,-41.8$]} & $-22.7$ / $-29.2$ \\
+        & SIQA          & 0 & 33.3 & 24.7 & 0.0 & 0.0 & \sig{$-24.7$ [$-26.6,-22.7$]} & $-18.8$ / $-15.5$ \\
+        & CommonsenseQA & 0 & 20   & 14.5 & 1.7 & 2.7 & \sig{$-12.8$ [$-14.9,-10.8$]} & $-0.3$ / $-15.9$ \\
+        & MMLU          & 0 & 25   & 22.8 & 3.4 & 0.7 & \sig{$-19.4$ [$-20.1,-18.8$]} & $-5.9$ / $-18.5$ \\
+        & ARC-Easy      & 5 & 25   & 24.3 & 25.7 & 18.3 & $+1.4$ [$-0.6,+3.4$] & $+0.0$ / $+2.3$ \\
+        & ARC-Challenge & 5 & 25   & 25.7 & 25.8 & 14.2 & $+0.1$ [$-3.1,+3.2$] & $+0.7$ / $+1.8$ \\
+        & OpenBookQA    & 5 & 25   & 24.0 & 23.6 & 21.4 & $-0.4$ [$-4.8,+4.2$] & $-0.2$ / $+1.8$ \\
+        & SciQ          & 5 & 25   & 23.1 & 23.8 & 5.5  & $+0.7$ [$-2.8,+4.2$] & $+0.7$ / $-0.1$ \\
+        & BoolQ         & 5 & 62.2   & 43.6 & 48.5 & 6.1  & \sig{$+4.9$ [$+3.2,+6.5$]} & $+6.1$ / $+5.4$ \\
+        & PIQA          & 5 & 50   & 49.5 & 50.8 & 39.5 & $+1.3$ [$-0.5,+3.2$] & $-1.0$ / $+0.8$ \\
+        & SIQA          & 5 & 33.3 & 33.6 & 35.7 & 27.4 & $+2.1$ [$-0.3,+4.4$] & $+0.4$ / $+5.8$ \\
+        & CommonsenseQA & 5 & 20   & 22.8 & 21.9 & 17.1 & $-0.9$ [$-3.5,+1.8$] & $-1.2$ / $+0.1$ \\
+        & MMLU          & 5 & 25   & 25.8 & 25.4 & 13.3 & $-0.4$ [$-1.3,+0.4$] & $-0.0$ / $-0.9$ \\
+        \midrule
+        & BLiMP (67 paradigms) & 0 & 50 & 78.9 & 75.7 & 79.3 & \sig{$-3.2$ [$-3.5,-2.9$]} & --- \\
+        \bottomrule
+      \end{tabular}}
+    \end{small}
+  \end{center}
+\end{table}
+
+BLiMP by field (\armA\ / \armB): syntax 75.1 / 74.9, morphology 92.0 / 87.7, syntax--semantics 71.3 /
+68.7, semantics 72.9 / 62.3.
+
+\section{Earlier Zero-Shot Runs}
+\label{app:early}
+Before the full-split suite, we scored all arms zero-shot on 500-item subsets of nine benchmarks
+(length-normalized log-likelihood). Means: plain prompts \armA\ 39.9, \armB\ 40.7, \armC\ 40.6;
+instruction template 41.9, 41.8, 43.4. BoolQ was the only large, consistent gap (\armB\ $+9$--$11$),
+matching \cref{tab:exact} and, like it, a bias toward answering ``yes''. Trajectory runs show the same stable gaps (\armA\ ahead on SciQ by 4--6 and on
+ARC-Easy by 1--5 points in both seeds and both widths; \armB\ ahead on LAMBADA by 1--2,
+\citealp{paperno2016lambada}).
+
+\section{Generation Behaviour and MT-Bench-101 Detail}
+\label{app:gen}
+
+\begin{table}[h]
+  \caption{Generation behaviour on the judged benchmarks (1B-token runs, greedy, 512-token cap).}
+  \label{tab:gen}
+  \begin{center}
+    \begin{small}
+      \begin{tabular}{lcccccc}
+        \toprule
+        & \multicolumn{2}{c}{\armAs} & \multicolumn{2}{c}{\armBs} & \multicolumn{2}{c}{\armC} \\
+        Benchmark & EOS & tokens & EOS & tokens & EOS & tokens \\
+        \midrule
+        MixEval      & 0\% & 507 & 20\% & 421 & 7\%  & 479 \\
+        MT-Bench-101 & 0\% & 510 & 27\% & 393 & 7\%  & 479 \\
+        AlpacaEval   & 0\% & 512 & 22\% & 409 & 10\% & 469 \\
+        \bottomrule
+      \end{tabular}
+    \end{small}
+  \end{center}
+\end{table}
+
+On MT-Bench-101 the instruction format's gains concentrate in content rephrasing (CR: \armA\ 1.08,
+\armB\ 1.84), format rephrasing (FR: 1.20 vs.\ 2.37) and self-affirmation (SA: 2.27 vs.\ 3.07); tasks
+that need multi-turn reasoning or proactive interaction stay at the floor (1.0) for every arm.
+
+\section{Task-Suite Audit}
+\label{app:audit}
+Four ElementalTask composites have a near-constant answer (\texttt{gerund\_last},
+\texttt{gerund\_reverse\_first}: always ``g''; \texttt{plural\_last}, \texttt{plural\_reverse\_first}:
+90\% ``s''). Under a 50\% exact-match criterion they ``emerge'' first in every run (66--131M tokens),
+which makes composite-before-prerequisite violations look universal (10/10 per run). Two binary-answer
+tasks and three tasks with fewer than 20 items further limit exact-match analyses. The released data
+for I1 (Letter Sets) and I2 (Locations) is malformed; we exclude both.
+
+\section{Reproducibility Details}
+\label{app:repro}
+\textbf{Prompts.} Raw-text models: \texttt{Question: \{q\}\textbackslash nAnswer:} (log-likelihood,
+plain) or \texttt{Instruction: \{q\}\textbackslash n\textbackslash nAnswer:}. Generative multiple
+choice lists options as \texttt{A.~\ldots} and ends with ``Answer with the letter of the correct
+option.''; the first letter in the output is parsed. Few-shot examples come from each task's training
+split with a fixed seed; prompts are fit to the 1,024-token context by dropping examples. ChatML for
+the 50B-token \armB: \texttt{<|im\_start|>user\textbackslash n\{q\}<|im\_end|>\textbackslash n<|im\_start|>assistant\textbackslash n}.
+
+\textbf{Compute.} Each 1B-token arm: $\sim$7.2 h on one RTX 3090 at $\sim$38.5k tokens/s; the
+trajectory study: three arms $\times$ two seeds at 135M plus one seed at 481M, with 92--276 snapshot
+evaluations. Judged evaluations: about \$30 of API usage for one set of models plus the re-judge. The
+exact-scored suite: about one hour per model on one RTX 3090 capped at 150 W.
+
+\end{document}

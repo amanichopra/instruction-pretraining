@@ -1,0 +1,65 @@
+{
+ "raw": {
+  "mixeval_std": 25.52,
+  "mixeval_hard": 16.67,
+  "mixeval_std_ff": 14.12,
+  "mixeval_std_mc": 36.94,
+  "mc_top_letter": [
+   "A",
+   69.61923847695391
+  ],
+  "mtbench": 1.601,
+  "mtbench_turn_mean": 2.297,
+  "eos_mixeval": 0.16016016016016016,
+  "tokens_mixeval": 511.7187187187187,
+  "gen_minutes": 35.775000000000006,
+  "eos_mtbench101": 0.11065006915629322,
+  "tokens_mtbench101": 511.9040110650069,
+  "eos_alpacaeval": 0.0,
+  "tokens_alpacaeval": 512.0
+ },
+ "sft_low": {
+  "mixeval_std": 36.67,
+  "mixeval_hard": 25.68,
+  "mixeval_std_ff": 24.7,
+  "mixeval_std_mc": 48.67,
+  "mc_top_letter": [
+   "A",
+   40.36072144288577
+  ],
+  "mtbench": 1.862,
+  "mtbench_turn_mean": 2.462,
+  "eos_mixeval": 33.153153153153156,
+  "tokens_mixeval": 378.8868868868869,
+  "gen_minutes": 35.57,
+  "eos_mtbench101": 20.193637621023512,
+  "tokens_mtbench101": 433.90816044260026,
+  "eos_alpacaeval": 7.329192546583851,
+  "tokens_alpacaeval": 482.5242236024845
+ },
+ "diff": {
+  "mixeval_std": [
+   11.151439299123904,
+   9.389236545682103,
+   12.846057571964955
+  ],
+  "mixeval_hard": [
+   9.01,
+   6.03,
+   11.94
+  ],
+  "mtbench": [
+   0.25863978840854307,
+   0.1785560031609677,
+   0.3399578572519907
+  ]
+ },
+ "alpacaeval": {
+  "lc": 54.12605300135819,
+  "wr": 54.96269744512361,
+  "se": 1.5587418410627116,
+  "wins": 437,
+  "losses": 365,
+  "draws": 2
+ }
+}
